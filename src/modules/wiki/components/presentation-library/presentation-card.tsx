@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { FileDown, MoreHorizontal, Pencil, Play, Presentation, Trash2 } from "lucide-react";
 import { UserIdentity } from "@/components/user-identity";
@@ -11,6 +12,24 @@ import { cn } from "@/lib/utils";
 import type { RowSelection } from "@/lib/use-row-selection";
 import type { PresentationListItem } from "../../presentation-queries";
 import { PresentationScene } from "../presentation-scene";
+
+// CSS content-visibility alone still builds every SVG and fetches its media.
+// Keep every title searchable, but only mount scenes near the viewport.
+function CardPreview({ item }: { item: PresentationListItem }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!box.current || !item.elementCount) return;
+    const observer = new IntersectionObserver(([entry]) => setNear(entry.isIntersecting), { rootMargin: "300px" });
+    observer.observe(box.current);
+    return () => observer.disconnect();
+  }, [item.elementCount]);
+  return <div ref={box} className="aspect-video overflow-hidden border-b border-line-soft bg-surface-raised p-3" aria-hidden="true" inert>
+    {item.elementCount ? <div className="pointer-events-none h-full w-full overflow-hidden rounded-sm bg-white shadow-sm">
+      {near && <PresentationScene presentation={item.preview} index={0} interactive={false} />}
+    </div> : <div className="grid h-full place-items-center"><Presentation className="size-10 text-text-tertiary/40" /></div>}
+  </div>;
+}
 
 export function PresentationCard({ item, selection, onRename, onDelete }: {
   item: PresentationListItem;
@@ -32,9 +51,7 @@ export function PresentationCard({ item, selection, onRename, onDelete }: {
         </span>
       )}
       <Link href={`/wiki/presentations/${item.id}`} aria-label={item.title} className="block rounded-t-xl outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
-        <div className="aspect-video overflow-hidden border-b border-line-soft bg-surface-raised p-3" aria-hidden="true" inert style={{ contentVisibility: "auto", containIntrinsicSize: "400px 225px" }}>
-          {item.elementCount ? <div className="pointer-events-none h-full w-full overflow-hidden rounded-sm bg-white shadow-sm"><PresentationScene presentation={item.preview} index={0} interactive={false} /></div> : <div className="grid h-full place-items-center"><Presentation className="size-10 text-text-tertiary/40" /></div>}
-        </div>
+        <CardPreview item={item} />
         <h2 className="line-clamp-2 px-[18px] pt-3.5 text-[14.5px] font-semibold">{item.title}</h2>
       </Link>
       <div className="flex items-center gap-2 pt-1.5 pr-3 pb-3 pl-[18px]">
