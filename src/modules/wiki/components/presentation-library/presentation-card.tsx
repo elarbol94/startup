@@ -39,13 +39,13 @@ export function PresentationCard({ item, selection, onRename, onDelete }: {
       </Link>
       <div className="flex items-center gap-2 pt-1.5 pr-3 pb-3 pl-[18px]">
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={item.updatedByName ?? undefined}>{format.dateTime(item.updatedAt, { dateStyle: "medium", timeZone: "Europe/Vienna" })}{item.updatedByName && <> · <UserIdentity userId={item.updatedBy} name={item.updatedByName} compact /></>}</p>
-        {item.stepCount > 0 && <Link href={`/wiki/presentations/${item.id}/present`} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-brand-ink transition-colors outline-none hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-ring"><Play className="size-3.5" />{t("presentations.present")}</Link>}
+        {item.elementCount > 0 && <Link href={`/wiki/presentations/${item.id}/present${item.stepCount ? "" : "?mode=free"}`} className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[12.5px] font-medium text-brand-ink transition-colors outline-none hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-ring"><Play className="size-3.5" />{t("presentations.present")}</Link>}
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={t("workspace.itemActions", { title: item.title })} />}><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem render={<Link href={`/wiki/presentations/${item.id}`} />}>{t("edit")}</DropdownMenuItem>
             {canEdit && <DropdownMenuItem onClick={onRename}><Pencil />{t("presentations.rename")}</DropdownMenuItem>}
-            {item.stepCount > 0 && <DropdownMenuItem render={<a href={`/print/presentations/${item.id}`} target="_blank" rel="noopener noreferrer" />}><FileDown />{t("presentations.exportPdf")}</DropdownMenuItem>}
+            {item.elementCount > 0 && <DropdownMenuItem render={<a href={`/print/presentations/${item.id}`} target="_blank" rel="noopener noreferrer" />}><FileDown />{t("presentations.exportPdf")}</DropdownMenuItem>}
             {owner && <><DropdownMenuSeparator /><DropdownMenuItem variant="destructive" onClick={onDelete}><Trash2 />{t("presentations.deletePresentation")}</DropdownMenuItem></>}
           </DropdownMenuContent>
         </DropdownMenu>

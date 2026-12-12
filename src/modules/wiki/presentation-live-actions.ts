@@ -10,6 +10,9 @@ import {
   generateLiveSessionCode,
   liveStepIndexSchema,
   liveSessionCodeSchema,
+  liveCameraSchema,
+  liveSnapshotSchema,
+  liveAudienceSnapshot,
 } from "./lib/live-session";
 
 const idSchema = z.string().min(1).max(64);
@@ -19,10 +22,10 @@ const idSchema = z.string().min(1).max(64);
  * the edit lease is upserted: a talk has one current position, and restarting hands out a
  * fresh code so a link from a previous run stops working.
  */
-export async function startPresentationLiveSession(input: { presentationId: string; stepIndex?: number }) {
+export async function startPresentationLiveSession(input: { presentationId: string; stepIndex?: number; snapshot?: z.input<typeof liveSnapshotSchema>; camera?: z.input<typeof liveCameraSchema> | null }) {
   const currentUser = await requireUserOrThrow();
   const data = z
-    .object({ presentationId: idSchema, stepIndex: liveStepIndexSchema.default(0) })
+    .object({ presentationId: idSchema, stepIndex: liveStepIndexSchema.default(0), snapshot: liveSnapshotSchema.optional(), camera: liveCameraSchema.nullable().optional() })
     .parse(input);
   const presentation = db
     .select({ id: wikiPresentations.id })
@@ -31,6 +34,9 @@ export async function startPresentationLiveSession(input: { presentationId: stri
     .get();
   if (!presentation) throw new Error("Presentation not found");
   requirePresentationAccess(data.presentationId, currentUser, "edit");
+  // Notes never enter the audience snapshot, even if a host submits them.
+  const snapshotJson = data.snapshot ? JSON.stringify(liveAudienceSnapshot(data.snapshot)) : null;
+  const cameraJson = data.camera ? JSON.stringify(data.camera) : null;
 
   const now = new Date();
   // ponytail: retry on the unique code index instead of locking. 29^6 codes against a
@@ -49,12 +55,13 @@ export async function startPresentationLiveSession(input: { presentationId: stri
         code,
         hostUserId: currentUser.id,
         stepIndex: data.stepIndex,
+        snapshotJson, cameraJson,
         startedAt: now,
         heartbeatAt: now,
       })
       .onConflictDoUpdate({
         target: wikiPresentationLiveSessions.presentationId,
-        set: { code, hostUserId: currentUser.id, stepIndex: data.stepIndex, startedAt: now, heartbeatAt: now },
+        set: { code, hostUserId: currentUser.id, stepIndex: data.stepIndex, snapshotJson, cameraJson, startedAt: now, heartbeatAt: now },
       })
       .run();
     return { code };
@@ -71,15 +78,16 @@ export async function publishPresentationLivePosition(input: {
   presentationId: string;
   code: string;
   stepIndex: number;
+  camera?: z.input<typeof liveCameraSchema> | null;
 }) {
   const currentUser = await requireUserOrThrow();
   const data = z
-    .object({ presentationId: idSchema, code: liveSessionCodeSchema, stepIndex: liveStepIndexSchema })
+    .object({ presentationId: idSchema, code: liveSessionCodeSchema, stepIndex: liveStepIndexSchema, camera: liveCameraSchema.nullable().optional() })
     .parse(input);
   requirePresentationAccess(data.presentationId, currentUser, "edit");
   const updated = db
     .update(wikiPresentationLiveSessions)
-    .set({ stepIndex: data.stepIndex, heartbeatAt: new Date() })
+    .set({ stepIndex: data.stepIndex, cameraJson: data.camera ? JSON.stringify(data.camera) : null, heartbeatAt: new Date() })
     .where(and(
       eq(wikiPresentationLiveSessions.presentationId, data.presentationId),
       eq(wikiPresentationLiveSessions.code, data.code),

@@ -14,12 +14,15 @@ export type PresentationElementType = (typeof presentationElementTypes)[number];
 export const presentationShapeKinds = ["rect", "roundedRect", "ellipse", "triangle", "diamond", "pentagon", "hexagon", "star", "parallelogram", "trapezoid", "chevron", "callout", "plus", "arrow", "doubleArrow", "line"] as const;
 export type PresentationShapeKind = (typeof presentationShapeKinds)[number];
 
+export const PRESENTATION_ELEMENT_SIZE = { min: 20, max: 20_000 };
+export const PRESENTATION_STEP_LIMIT = 500;
+
 const geometrySchema = {
   id: z.string().min(1).max(64),
   x: z.number().finite(),
   y: z.number().finite(),
-  width: z.number().finite().min(20).max(20_000),
-  height: z.number().finite().min(20).max(20_000),
+  width: z.number().finite().min(PRESENTATION_ELEMENT_SIZE.min).max(PRESENTATION_ELEMENT_SIZE.max),
+  height: z.number().finite().min(PRESENTATION_ELEMENT_SIZE.min).max(PRESENTATION_ELEMENT_SIZE.max),
   rotation: z.number().finite().min(-360).max(360).default(0),
   /** Optional so every presentation saved before backgrounds existed still parses. */
   background: z.string().max(32).optional(),
@@ -38,12 +41,18 @@ export const presentationTextRunSchema = z.object({
   underline: z.boolean().optional(), color: z.string().max(32).optional(), href: presentationLinkSchema.optional(),
   ...runFormatFields,
 });
+export const presentationRichTextSchema = z.object({
+  text: z.string().max(5_000),
+  runs: presentationTextRunSchema.array().max(200).optional(),
+  paragraphs: textFormatFields.paragraphs,
+});
 
 const textElementSchema = z.object({
   ...geometrySchema,
   type: z.literal("text"),
   content: z.object({
-    text: z.string().max(5_000).default(""),
+    ...presentationRichTextSchema.shape,
+    text: presentationRichTextSchema.shape.text.default(""),
     fontSize: z.number().int().min(8).max(400).default(32),
     autoFit: z.object({ minFontSize: z.number().int().min(8).max(400), maxFontSize: z.number().int().min(8).max(400) }).refine(value => value.minFontSize <= value.maxFontSize).optional(),
     padding: z.number().min(0).max(100).optional(),
@@ -54,7 +63,6 @@ const textElementSchema = z.object({
     italic: z.boolean().optional(),
     underline: z.boolean().optional(),
     list: z.enum(["none", "bullet", "number"]).optional(),
-    runs: presentationTextRunSchema.array().max(200).optional(),
     ...textFormatFields,
   }),
 });
@@ -141,8 +149,8 @@ const shapeElementSchema = z.object({
     points: pointSchema.array().min(2).max(8).optional(),
     // Text inside the shape, as in PowerPoint. Same names and limits as a text element's
     // content, so the rich-text editor, its shared fragment and the renderer are reused.
-    text: z.string().max(5_000).optional(),
-    runs: presentationTextRunSchema.array().max(200).optional(),
+    ...presentationRichTextSchema.shape,
+    text: presentationRichTextSchema.shape.text.optional(),
     fontSize: z.number().int().min(8).max(400).optional(),
     color: z.string().max(32).optional(),
     align: z.enum(["left", "center", "right"]).optional(),
@@ -201,7 +209,7 @@ export const presentationElementsSchema = presentationElementSchema.array().max(
     }
   }
 });
-export const presentationStepsSchema = presentationStepSchema.array().max(500);
+export const presentationStepsSchema = presentationStepSchema.array().max(PRESENTATION_STEP_LIMIT);
 
 export const presentationCameraEasings = ["linear", "ease", "ease-in", "ease-out", "ease-in-out", "ease-out-back"] as const;
 export type PresentationCameraEasing = (typeof presentationCameraEasings)[number];

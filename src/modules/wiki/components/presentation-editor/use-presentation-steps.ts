@@ -5,11 +5,12 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { createId } from "@paralleldrive/cuid2";
 import { KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { moveStep, type PresentationElement, type PresentationStep } from "../../lib/presentation";
+import { moveStep, PRESENTATION_STEP_LIMIT, type PresentationElement, type PresentationStep } from "../../lib/presentation";
 
-export function usePresentationSteps({ commitSteps, selected, disabled, readOnly, setActiveStepId }: {
+export function usePresentationSteps({ commitSteps, selected, stepCount, disabled, readOnly, setActiveStepId }: {
   commitSteps: (update: (current: PresentationStep[]) => PresentationStep[]) => void;
   selected: PresentationElement | null;
+  stepCount: number;
   disabled: boolean;
   readOnly: boolean;
   setActiveStepId: Dispatch<SetStateAction<string | null>>;
@@ -22,11 +23,11 @@ export function usePresentationSteps({ commitSteps, selected, disabled, readOnly
   );
 
   const addStep = useCallback(() => {
-    if (!selected || disabled) return;
+    if (!selected || disabled || stepCount >= PRESENTATION_STEP_LIMIT) return;
     const step = { id: createId(), elementId: selected.id };
-    commitSteps((current) => [...current, step]);
+    commitSteps((current) => current.length < PRESENTATION_STEP_LIMIT ? [...current, step] : current);
     setActiveStepId(step.id);
-  }, [commitSteps, selected, disabled, setActiveStepId]);
+  }, [commitSteps, selected, stepCount, disabled, setActiveStepId]);
 
   const updateStepNotes = useCallback(
     (stepId: string, notes: string) => {

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
-import { liveSessionCodeSchema } from "@/modules/wiki/lib/live-session";
+import { liveAudienceSnapshot, liveSessionCodeSchema } from "@/modules/wiki/lib/live-session";
 import { getLiveSessionByCode, getPresentation } from "@/modules/wiki/presentation-queries";
 import { PresentationJoinForm } from "@/modules/wiki/components/presentation-live";
 import { PresentationPlayer } from "@/modules/wiki/components/presentation-player";
@@ -14,7 +14,7 @@ import { WIKI_PAGE_CLASS } from "@/modules/wiki/components/wiki-page-class";
 export default async function FollowLiveSessionPage({ params }: { params: Promise<{ code: string }> }) {
   const [viewer, { code }] = await Promise.all([requireUser(), params]);
   const parsed = liveSessionCodeSchema.safeParse(code);
-  const session = parsed.success ? getLiveSessionByCode(parsed.data) : null;
+  const session = parsed.success ? getLiveSessionByCode(parsed.data, { includeSnapshot: true }) : null;
 
   if (!session || !session.live) {
     const t = await getTranslations("wiki");
@@ -34,6 +34,6 @@ export default async function FollowLiveSessionPage({ params }: { params: Promis
   const presentation = getPresentation(session.presentationId, viewer);
   if (!presentation) notFound();
   // Speaker notes are private to the author/presenter; don't serialize them to followers.
-  const audiencePresentation = { ...presentation, steps: presentation.steps.map(({ id, elementId, durationMs, action, animationMs }) => ({ id, elementId, durationMs, action, animationMs })) };
-  return <PresentationPlayer presentation={audiencePresentation} follow={{ code: session.code, hostName: session.hostName, hostUserId: session.hostUserId, stepIndex: session.stepIndex, live: session.live }} />;
+  const audiencePresentation = { ...presentation, ...liveAudienceSnapshot(session.snapshot ?? presentation) };
+  return <PresentationPlayer presentation={audiencePresentation} follow={{ code: session.code, hostName: session.hostName, hostUserId: session.hostUserId, stepIndex: session.stepIndex, camera: session.camera, live: session.live }} />;
 }

@@ -3,7 +3,7 @@
 // beside the path. Used by the presentation editor.
 import { presentationCameraBounds } from "./presentation-geometry";
 import { assignFrameMembership, isPresentationElementLocked, presentationDescendants } from "./presentation-hierarchy";
-import type { PresentationBounds, PresentationElement, PresentationFrameElement, PresentationStep } from "./presentation-model";
+import { PRESENTATION_STEP_LIMIT, type PresentationBounds, type PresentationElement, type PresentationFrameElement, type PresentationStep } from "./presentation-model";
 
 /** A slide-like frame, as opposed to a group (a frame that only bundles objects). */
 export const isSectionFrame = (element: PresentationElement): element is PresentationFrameElement =>
@@ -50,19 +50,24 @@ export function nextFrameNumber(elements: PresentationElement[], frameName: (num
  * Settles elements that were just added to the canvas: unnamed section frames among them
  * are named "Rahmen N", and each added root joins the frame its centre lands in.
  */
-export function adoptInsertedElements(elements: PresentationElement[], addedIds: Iterable<string>, frameName: (number: number) => string): PresentationElement[] {
+export function adoptInsertedElements(elements: PresentationElement[], addedIds: Iterable<string>, frameName: (number: number) => string, scope?: {
+  candidates: ReadonlySet<string>;
+  fallbackParentId?: string;
+}): PresentationElement[] {
   const added = new Set(addedIds);
   let number = nextFrameNumber(elements, frameName);
   const named = elements.map((element) => added.has(element.id) && isSectionFrame(element) && !element.content.label.trim()
     ? { ...element, content: { ...element.content, label: frameName(number++) } } : element);
   const roots = named.filter((element) => added.has(element.id) && !(element.parentId && added.has(element.parentId))).map((element) => element.id);
-  return assignFrameMembership(named, roots);
+  return assignFrameMembership(named, roots, scope);
 }
 
 /** New stops for the section frames among `added`, appended in order and within the step cap. */
 export function appendFrameStops(steps: PresentationStep[], added: PresentationElement[], id: () => string): PresentationStep[] {
-  const stops = added.filter(isSectionFrame).map((frame) => ({ id: id(), elementId: frame.id }));
-  return stops.length && steps.length < 500 ? [...steps, ...stops].slice(0, 500) : steps;
+  const frames = added.filter(isSectionFrame);
+  return frames.length && steps.length + frames.length <= PRESENTATION_STEP_LIMIT
+    ? [...steps, ...frames.map((frame) => ({ id: id(), elementId: frame.id }))]
+    : steps;
 }
 
 /**

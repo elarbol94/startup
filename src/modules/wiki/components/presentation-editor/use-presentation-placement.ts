@@ -6,14 +6,17 @@ import { useCallback, useState, type Dispatch, type RefObject, type SetStateActi
 import type { useTranslations } from "next-intl";
 import type { useReactFlow } from "@xyflow/react";
 import { toast } from "sonner";
-import type { PresentationCanvasAction, PresentationElement } from "../../lib/presentation";
+import { PRESENTATION_STEP_LIMIT, type PresentationCanvasAction, type PresentationElement, type PresentationSceneId } from "../../lib/presentation";
+import { isSectionFrame } from "../../lib/presentation-frames";
 import type { PresentationNode } from "../presentation-canvas";
 import { frameInsertionEdit, type usePresentationFrames } from "./use-presentation-frames";
 import type { usePresentationTextEditing } from "./use-presentation-text-editing";
 
-export function usePresentationPlacement({ disabled, elements, dispatch, t, setSelectedIds, canvasRef, reactFlow, clearPlacement, reveal, textEditing }: {
+export function usePresentationPlacement({ disabled, elements, stepCount, sceneId, dispatch, t, setSelectedIds, canvasRef, reactFlow, clearPlacement, reveal, textEditing }: {
   disabled: boolean;
   elements: PresentationElement[];
+  stepCount: number;
+  sceneId: PresentationSceneId;
   dispatch: (action: PresentationCanvasAction) => void;
   t: ReturnType<typeof useTranslations<"wiki">>;
   setSelectedIds: Dispatch<SetStateAction<string[]>>;
@@ -36,11 +39,12 @@ export function usePresentationPlacement({ disabled, elements, dispatch, t, setS
     (element: PresentationElement, place = true) => {
       if (disabled) return;
       if (elements.length >= 500) { toast.error(t("presentations.elementLimit")); return; }
+      if (isSectionFrame(element) && stepCount >= PRESENTATION_STEP_LIMIT) { toast.error(t("presentations.stepLimit")); return; }
       if (place) { setPendingElement(element); canvasRef.current?.focus(); return; }
-      dispatch(frameInsertionEdit([element], current => [...current, element], t));
+      dispatch(frameInsertionEdit([element], current => [...current, element], t, { sceneId }));
       setSelectedIds([element.id]);
     },
-    [canvasRef, dispatch, disabled, elements.length, setSelectedIds, t],
+    [canvasRef, dispatch, disabled, elements.length, sceneId, setSelectedIds, stepCount, t],
   );
 
   const placePending = (point: { x: number; y: number }, keyboard = false) => {

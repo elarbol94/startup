@@ -69,14 +69,14 @@ test("presentation panels preserve pending edits, playback order, previews, and 
   await screenshot(page, "presentation-library");
   await page.getByRole("textbox", { name: "Präsentationen suchen…" }).fill("no-match-for-this-title");
   await screenshot(page, "presentation-no-results");
-  await page.context().addCookies([{ name: "locale", value: "en", url: "http://localhost:3100" }]);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.context().addCookies([{ name: "locale", value: "en", url: new URL(page.url()).origin }]);
   await page.reload();
   await expect(page.getByRole("heading", { name: "Presentations", exact: true })).toBeVisible();
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
   await expect(page.locator("html")).toHaveClass(/dark/);
   await screenshot(page, "presentation-library-english-dark");
   await page.getByRole("link", { name: title, exact: true }).click();
   await expect(page.getByRole("tab", { name: "Home", exact: true })).toBeVisible();
-  await page.evaluate(() => document.documentElement.classList.add("dark"));
+  await expect(page.locator("html")).toHaveClass(/dark/);
   await screenshot(page, "presentation-english-dark");
 });

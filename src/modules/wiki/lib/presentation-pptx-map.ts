@@ -9,6 +9,7 @@ import { pptxImageMime, type PptxFiles, type PptxImportMedia, type PptxImportWar
 import { srcRectToImageCrop, type PptxSrcRect } from "./presentation-pptx-image";
 import { parsePptxHtml, pptxColor, pptxHtmlToText, type PptxHtmlParagraph, type PptxHtmlRun } from "./presentation-pptx-text";
 import { pptxHead, pptxShapeFormat, pptxTextBody } from "./presentation-pptx-map-format";
+import { effectiveParagraphs } from "./presentation-paragraphs";
 
 export type PptxMapContext = {
   files: PptxFiles; factor: number; media: PptxImportMedia[];
@@ -25,7 +26,7 @@ const escapeText = (value: string) => value.replace(/&/g, "&amp;").replace(/</g,
 const size = (value: number) => Math.max(20, Math.min(20_000, value));
 const shapeKinds: Record<string, PresentationShapeKind> = {
   rect: "rect", flowChartProcess: "rect", roundRect: "roundedRect", flowChartAlternateProcess: "roundedRect", ellipse: "ellipse", flowChartConnector: "ellipse",
-  triangle: "triangle", diamond: "diamond", flowChartDecision: "diamond", rightArrow: "arrow", leftRightArrow: "doubleArrow",
+  triangle: "triangle", diamond: "diamond", flowChartDecision: "diamond",
   line: "line", straightConnector1: "line",
   pentagon: "pentagon", hexagon: "hexagon", star5: "star", parallelogram: "parallelogram", trapezoid: "trapezoid",
   chevron: "chevron", wedgeRectCallout: "callout", wedgeRoundRectCallout: "callout", plus: "plus", mathPlus: "plus",
@@ -92,30 +93,40 @@ export function pptxTextContent(html: string, ctx: PptxMapContext, options: { fo
   const sizes = new Set(paragraphs.flatMap((paragraph) => paragraph.runs).filter((run) => run.text.trim()).map((run) => run.sizePt ?? 0));
   if (sizes.size > 1) ctx.warn("fontSizes");
   const fontSize = Math.round(Math.max(8, Math.min(400, (first.sizePt ?? 18) * (options.fontScale ?? 1) * ctx.factor)));
-  const formats = paragraphFormats(paragraphs, ctx.factor, text.split("\n").length);
+  const formats = paragraphFormats(paragraphs, ctx, text.split("\n").length);
   return { text, runs, fontSize, ...(formats ? { paragraphs: formats } : {}), bold: false, color, align: paragraphs[0].align, font: fonts.find(([pattern]) => pattern.test(first.family ?? ""))?.[1] ?? "sans",
     ...(plainList ? { list: plainList } : {}), ...(options.inset ? { padding: Math.min(100, Math.round(options.inset * ctx.factor)) } : {}) };
 }
 
-/** Spacing and justification per line, or null when no paragraph has any. */
-function paragraphFormats(paragraphs: PptxHtmlParagraph[], factor: number, lines: number): NonNullable<TextContent["paragraphs"]> | null {
-  const pt = (value: number) => round2(Math.max(0, Math.min(1584, value * factor)));
+/** Spacing and alignment overrides per line, or null when no paragraph has any. */
+function paragraphFormats(paragraphs: PptxHtmlParagraph[], ctx: PptxMapContext, lines: number): NonNullable<TextContent["paragraphs"]> | null {
+  const pt = (value: number) => round2(Math.max(0, Math.min(1584, value * ctx.factor)));
+  const baseAlign = paragraphs[0].align;
   const formats = paragraphs.slice(0, lines).map((paragraph) => {
     const format: NonNullable<TextContent["paragraphs"]>[number] = {};
     if (paragraph.justify) format.align = "justify";
+    else if (paragraph.align !== baseAlign) format.align = paragraph.align;
     if (paragraph.lineHeight) format.lineSpacing = "factor" in paragraph.lineHeight ? { rule: "multiple", value: round2(Math.min(1584, paragraph.lineHeight.factor)) } : { rule: "exactly", value: pt(paragraph.lineHeight.points) };
     if (paragraph.spaceBeforePt) format.spaceBefore = pt(paragraph.spaceBeforePt);
     if (paragraph.spaceAfterPt) format.spaceAfter = pt(paragraph.spaceAfterPt);
     return format;
   });
-  return formats.some((format) => Object.keys(format).length) ? formats.slice(0, 1000) : null;
+  if (formats.slice(1000).some((format) => Object.keys(format).length)) ctx.warn("formatting");
+  const supported = formats.slice(0, 1000);
+  return supported.some((format) => Object.keys(format).length) ? supported : null;
 }
 
-function addText(ctx: PptxMapContext, parentId: string, box: Box, html: string, element?: Text | Shape, background?: string) {
+function importedText(html: string, ctx: PptxMapContext, element?: Text | Shape): TextContent | null {
   const fontScale = element?.autoFit?.type === "text" && element.autoFit.fontScale ? element.autoFit.fontScale / 100 : 1;
-  const content = pptxTextContent(html, ctx, { fontScale, inset: element?.textInset ? Math.min(element.textInset.l, element.textInset.t) : 0 });
+  const inset = element?.type === "text" && element.textInset ? Math.min(element.textInset.l, element.textInset.t) : 0;
+  const content = pptxTextContent(html, ctx, { fontScale, inset });
   const body = pptxTextBody(element, ctx.factor);
-  if (content) ctx.add({ id: ctx.id(), parentId, type: "text", ...box, ...(background ? { background } : {}), content: { ...content, ...(body ? { body } : {}) } });
+  return content && { ...content, ...(body ? { body } : {}) };
+}
+
+function addText(ctx: PptxMapContext, parentId: string, box: Box, html: string, element?: Text, background?: string) {
+  const content = importedText(html, ctx, element);
+  if (content) ctx.add({ id: ctx.id(), parentId, type: "text", ...box, ...(background ? { background } : {}), content });
 }
 
 function addTable(table: Table, ctx: PptxMapContext, parentId: string, box: Box) {
@@ -233,9 +244,19 @@ export function addPptxElement(element: PptxElement, ctx: PptxMapContext, parent
         known = startHead && endHead ? "doubleArrow" : endHead ? "arrow" : "line";
       }
       const format = pptxShapeFormat(element, ctx, isLinear(known));
+      const label = element.content ? importedText(element.content, ctx, element) : null;
+      const { list, ...shapeText }: Partial<TextContent> = label ?? {};
+      if (list && label) {
+        const lines = label.text.split("\n").length;
+        if (lines > 1000) ctx.warn("formatting");
+        shapeText.paragraphs = effectiveParagraphs(Math.min(lines, 1000), shapeText.paragraphs, list);
+      }
       ctx.add({ id: ctx.id(), parentId, type: "shape", ...shapeBox, content: { shape: known ?? "rect", ...(preset ? { preset, ...(adjustments && Object.keys(adjustments).length ? { adjustments } : {}) } : {}), ...(route ? { route } : {}), fill: isLinear(known) ? "" : fillColor(element.fill, ctx, Boolean(format.fillStyle)), stroke, strokeWidth: Math.min(200, element.borderWidth * ctx.factor), opacity: 1,
-        ...(element.borderType !== "solid" ? { dash: element.borderType === "dotted" ? "dot" : "dash" } : {}), ...(startHead ? { startHead } : {}), ...(endHead ? { endHead } : {}), ...format } });
-      if (element.content) addText(ctx, parentId, { ...box }, element.content, element);
+        ...(element.borderType !== "solid" ? { dash: element.borderType === "dotted" ? "dot" : "dash" } : {}), ...(startHead ? { startHead } : {}), ...(endHead ? { endHead } : {}), ...format, ...(!isLinear(known) ? shapeText : {}) } });
+      if (label && isLinear(known)) {
+        ctx.warn("shapeTextDetached");
+        ctx.add({ id: ctx.id(), parentId, type: "text", ...box, content: label });
+      }
       return;
     }
     case "image": addImage(element.ref, ctx, parentId, box, { geom: element.geom, rect: element.rect, flipped: element.isFlipH || element.isFlipV }); return;

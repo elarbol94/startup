@@ -61,7 +61,8 @@ describe("PowerPoint import through pptxtojson", () => {
     const shape = on(3).find((element) => element.type === "shape");
     expectBox(shape, frames[2], [914400, 1828800, 2743200, 1828800]);
     expect(shape).toMatchObject({ content: { shape: "rect", fill: "#2e86de", stroke: "#1b4f72", strokeWidth: 1.5 } });
-    expect(textOf(on(3), "Total 120k")).toMatchObject({ content: { color: "#ffffff", fontSize: 18 } });
+    expect(shape).toMatchObject({ content: { text: "Total 120k", color: "#ffffff", fontSize: 18 } });
+    expect(textOf(on(3), "Total 120k")).toBeUndefined();
     const image = on(3).find((element) => element.type === "image");
     expectBox(image, frames[2], [914400, 4114800, 914400, 914400]);
     expect(media).toHaveLength(1);

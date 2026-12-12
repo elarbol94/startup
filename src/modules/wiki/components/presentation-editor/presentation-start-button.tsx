@@ -9,10 +9,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 /** Primary action follows the deck's saved mode; the adjacent menu overrides it for one
  * launch. All links pass through the editor's pending-save boundary, including new tabs. */
-export function PresentationStartButton({ href, ribbon, fromCurrent, disabled, startMode, leaveVia, auxFlush }: {
+export function PresentationStartButton({ href, ribbon, fromCurrent, freeOnly, disabled, startMode, leaveVia, auxFlush }: {
   href: string;
   ribbon: boolean;
   fromCurrent: boolean;
+  freeOnly: boolean;
   disabled: boolean;
   startMode: "path" | "free";
   leaveVia: (event: MouseEvent, href: string) => void;
@@ -20,7 +21,7 @@ export function PresentationStartButton({ href, ribbon, fromCurrent, disabled, s
 }) {
   const t = useTranslations("wiki");
   const primary = <Button type="button" size="sm" variant={ribbon ? "ghost" : "default"} disabled={disabled} nativeButton={false} role="link"
-    className={ribbon ? "h-[70px] flex-col justify-start gap-1 px-2 pt-1.5 text-xs font-normal [&_svg]:size-6!" : "rounded-r-none"}
+    className={ribbon ? "h-[70px] flex-col justify-start gap-1 px-2 pt-1.5 text-xs font-normal [&_svg]:size-6!" : freeOnly ? undefined : "rounded-r-none"}
     title={fromCurrent ? t("presentations.ribbon.fromCurrentTip") : t(`presentations.startModeHints.${startMode}`)}
     render={<Link href={href} onClick={event => leaveVia(event, href)} onAuxClick={event => auxFlush(event, href)} />}>
     {fromCurrent ? <MonitorPlay className="size-3.5" /> : <Play className="size-3.5" />}
@@ -29,7 +30,7 @@ export function PresentationStartButton({ href, ribbon, fromCurrent, disabled, s
   if (fromCurrent) return primary;
   return <div className="inline-flex shrink-0 items-start" data-testid="presentation-start">
     {primary}
-    <DropdownMenu>
+    {!freeOnly && <DropdownMenu>
       <DropdownMenuTrigger render={<Button type="button" size="sm" variant={ribbon ? "ghost" : "default"} disabled={disabled}
         className={ribbon ? "h-[70px] w-6 px-0" : "w-7 rounded-l-none border-l border-background/20 px-0"}
         aria-label={t("presentations.startOptions")} data-testid="presentation-start-options" />}>
@@ -46,6 +47,6 @@ export function PresentationStartButton({ href, ribbon, fromCurrent, disabled, s
           </DropdownMenuItem>;
         })}
       </DropdownMenuContent>
-    </DropdownMenu>
+    </DropdownMenu>}
   </div>;
 }

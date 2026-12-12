@@ -94,6 +94,14 @@ describe("frame insertion", () => {
     const steps = appendFrameStops([{ id: "old", elementId: "x" }], [frame("f", 0, 0, 10, 10), frame("g", 0, 0, 10, 10, {}, true), text("t", 0, 0), frame("h", 0, 0, 10, 10)], () => ids.shift()!);
     expect(steps).toEqual([{ id: "old", elementId: "x" }, { id: "s1", elementId: "f" }, { id: "s2", elementId: "h" }]);
   });
+
+  it("adds all frame stops only when the path has space for them", () => {
+    const path = Array.from({ length: 499 }, (_, at) => ({ id: `stop-${at}`, elementId: "old" }));
+    const first = frame("first", 0, 0, 100, 100);
+    const second = frame("second", 120, 0, 100, 100);
+    expect(appendFrameStops(path, [first], () => "new")).toHaveLength(500);
+    expect(appendFrameStops(path, [first, second], () => "new")).toBe(path);
+  });
 });
 
 describe("frame deletion", () => {

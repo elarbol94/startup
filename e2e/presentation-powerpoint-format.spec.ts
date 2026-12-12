@@ -122,7 +122,8 @@ test("Lock Drawing Mode keeps the tool armed, Set as Default Shape formats the n
   await save(page);
   await expect.poll(async () => (await deck(page, id)).elements.filter((e) => e.content.preset === "ellipse").map((e) => e.content.fill)).toEqual(["#A02B93", "#A02B93"]);
 
-  await node(page, "a").click();
+  // The new ellipses cover the middle of the original shape.
+  await node(page, "a").click({ position: { x: 60, y: 60 } });
   await page.getByRole("tab", { name: "Formformat", exact: true }).click();
   await page.getByTestId("edit-points-button").click();
   await expect(page.getByTestId("presentation-edit-points")).toBeVisible();

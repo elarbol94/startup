@@ -11,7 +11,8 @@ import type { useReactFlow } from "@xyflow/react";
 import { createId } from "@paralleldrive/cuid2";
 import { toast } from "sonner";
 import { mutableSelection, parsePresentationClipboard, pastePresentationObjects, serializeSelection } from "../../lib/presentation-interactions";
-import { presentationDescendants, type PresentationCanvasAction, type PresentationCanvasState, type PresentationElement } from "../../lib/presentation";
+import { isPresentationElementLocked, PRESENTATION_STEP_LIMIT, presentationDescendants, presentationDetails, type PresentationCanvasAction, type PresentationCanvasState, type PresentationElement, type PresentationSceneId } from "../../lib/presentation";
+import { isSectionFrame } from "../../lib/presentation-frames";
 import { contentCenter, planPaste, type PresentationPasteRecord } from "../../lib/presentation-clipboard";
 import type { PresentationRecord } from "../../presentation-queries";
 import type { PresentationNode } from "../presentation-canvas";
@@ -25,6 +26,7 @@ type InternalClipboard = {
   source: string;
   /** The deck it was copied from, whose attachments need no copying. */
   deckId: string;
+  sceneId: PresentationSceneId;
   /** False once the system clipboard may hold something newer (focus left the tab, another copy). */
   current: boolean;
 };
@@ -52,18 +54,18 @@ async function copyAttachments(ids: string[], presentationId: string) {
 }
 
 export function usePresentationClipboard({
-  selection, selectedIds, canMutate, elements, disabled, contextPosition, reactFlow,
+  selection, selectedIds, canMutate, elements, sceneId, disabled, contextPosition, reactFlow, viewportCenter,
   presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef,
 }: {
   selection: PresentationElement[];
   selectedIds: string[];
   canMutate: boolean;
   elements: PresentationElement[];
+  sceneId: PresentationSceneId;
   disabled: boolean;
   contextPosition: { x: number; y: number } | null;
   reactFlow: ReturnType<typeof useReactFlow<PresentationNode>>;
-  /** Unused since Ctrl+V pastes in place; kept so callers need not change. */
-  viewportCenter?: () => { x: number; y: number };
+  viewportCenter: () => { x: number; y: number };
   presentation: PresentationRecord;
   dispatch: (action: PresentationCanvasAction) => void;
   setSelectedIds: Dispatch<SetStateAction<string[]>>;
@@ -80,7 +82,7 @@ export function usePresentationClipboard({
   const take = (cut: boolean) => {
     if (!selection.length || (cut && !canMutate)) return null;
     const raw = serializeSelection(elements, selectedIds);
-    internal = { raw, elements: parsePresentationClipboard(raw), source: createId(), deckId: presentation.id, current: true };
+    internal = { raw, elements: parsePresentationClipboard(raw), source: createId(), deckId: presentation.id, sceneId, current: true };
     lastPaste.current = null;
     if (cut && !latest.current.readOnly && mutableSelection(latest.current.canvas.elements, selectedIds)) {
       // Cut removes exactly what was copied, a frame's members included.
@@ -91,24 +93,32 @@ export function usePresentationClipboard({
 
   const insert = (copied: PresentationElement[], center: { x: number; y: number }) => {
     if (latest.current.readOnly) throw new Error("Editing unavailable");
+    const canvas = latest.current.canvas;
+    if (canvas.elements.length + copied.length > 500 || (sceneId && (!presentationDetails(canvas.elements).boxByFrame.has(sceneId)
+      || isPresentationElementLocked(canvas.elements, sceneId)))) throw new Error("Destination unavailable");
+    if (canvas.steps.length + copied.filter(isSectionFrame).length > PRESENTATION_STEP_LIMIT) {
+      toast.error(t("presentations.stepLimit"));
+      return;
+    }
     const newIds = copied.map(() => createId());
     const rootIds = copied.flatMap((e, index) => !e.parentId ? [newIds[index]] : []);
     const added = copied.map((element, index) => ({ ...element, id: newIds[index] }));
     dispatch(frameInsertionEdit(added, current => {
       let index = 0;
-      return pastePresentationObjects(copied, current, center, () => newIds[index++]).elements;
-    }, t));
+      return pastePresentationObjects(copied, current, center, () => newIds[index++], sceneId ?? undefined).elements;
+    }, t, { sceneId }));
     setSelectedIds(rootIds);
   };
 
   /** Pastes parsed objects: synchronously unless attachments of another deck have to be copied first. */
-  const paste = (source: string, copied: PresentationElement[], fromDeck?: string) => {
+  const paste = (source: string, copied: PresentationElement[], fromDeck?: string, fromScene?: PresentationSceneId) => {
     if (disabled) return;
     if (!copied.length || elements.length + copied.length > 500) { failed(); return; }
-    // A context-menu paste lands where it was asked for; Ctrl+V pastes in place, 12 pt down and
-    // right of the copied objects and cascading, like PowerPoint on the same slide.
-    const point = contextPosition ? reactFlow.screenToFlowPosition(contextPosition) : contentCenter(copied);
-    const record = planPaste(copied, { source, target: `${Math.round(point.x)},${Math.round(point.y)}`, point }, lastPaste.current);
+    // Keep keyboard paste in place only when the copy came from this canvas. A different
+    // scene or deck has its own coordinates; use the current view as its insertion point.
+    const inPlace = fromDeck === presentation.id && fromScene === sceneId;
+    const point = contextPosition ? reactFlow.screenToFlowPosition(contextPosition) : inPlace ? contentCenter(copied) : viewportCenter();
+    const record = planPaste(copied, { source, target: `${sceneId ?? ""}:${Math.round(point.x)},${Math.round(point.y)}`, point }, lastPaste.current);
     lastPaste.current = record;
     const present = new Set(presentationMedia(elements).map(ref => ref.attachmentId));
     const foreign = fromDeck === presentation.id ? [] : [...new Set(presentationMedia(copied).map(ref => ref.attachmentId).filter(id => !present.has(id)))];
@@ -124,7 +134,7 @@ export function usePresentationClipboard({
 
   /** Pastes what the system clipboard holds; the internal copy is used when it is the same text. */
   const pasteText = (raw: string) => {
-    if (internal && raw === internal.raw) { paste(internal.source, internal.elements, internal.deckId); return; }
+    if (internal && raw === internal.raw) { paste(internal.source, internal.elements, internal.deckId, internal.sceneId); return; }
     let copied: PresentationElement[];
     try { copied = parsePresentationClipboard(raw); } catch { failed(); return; }
     paste(`external:${raw.length}:${raw.slice(0, 200)}`, copied);
@@ -138,9 +148,9 @@ export function usePresentationClipboard({
   const pasteSelection = () => {
     if (disabled) return;
     const own = internal;
-    if (own?.current) { paste(own.source, own.elements, own.deckId); return; }
-    if (!navigator.clipboard?.readText) { if (own) paste(own.source, own.elements, own.deckId); else failed(); return; }
-    navigator.clipboard.readText().then(pasteText, () => { if (own) paste(own.source, own.elements, own.deckId); else failed(); });
+    if (own?.current) { paste(own.source, own.elements, own.deckId, own.sceneId); return; }
+    if (!navigator.clipboard?.readText) { if (own) paste(own.source, own.elements, own.deckId, own.sceneId); else failed(); return; }
+    navigator.clipboard.readText().then(pasteText, () => { if (own) paste(own.source, own.elements, own.deckId, own.sceneId); else failed(); });
   };
 
   const onClipboard = useEffectEvent((event: ClipboardEvent) => {
@@ -156,7 +166,7 @@ export function usePresentationClipboard({
       event.preventDefault();
       if (disabled) return;
       const raw = event.clipboardData?.getData("text/plain");
-      if (raw === undefined && internal) paste(internal.source, internal.elements, internal.deckId);
+      if (raw === undefined && internal) paste(internal.source, internal.elements, internal.deckId, internal.sceneId);
       else if (raw) pasteText(raw);
       else failed();
       return;

@@ -1,4 +1,4 @@
-import { strFromU8, unzipSync } from "fflate";
+import { strFromU8, unzipSync, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { defaultPresentationSettings, type PresentationElement, type PresentationSnapshot } from "./presentation";
 import { importPresentationPptx } from "./presentation-pptx";
@@ -166,6 +166,36 @@ describe("PowerPoint export: text body, paragraphs and characters", () => {
 });
 
 describe("PowerPoint round trip of formatting", () => {
+  it("keeps mixed paragraph alignment and editable labels on native shapes", async () => {
+    const paragraphs = [{}, { align: "right" as const }, { align: "center" as const }];
+    const { bytes } = exportDeck(deck(
+      text("t", { text: "Left\nRight\nCenter", align: "left", paragraphs }),
+      shape("s", { preset: "rightArrow", text: "Go\nNow\nPlease", align: "left", paragraphs, bold: true,
+        body: { anchor: "top", insets: { left: 10, top: 10, right: 10, bottom: 10 } } }, { x: 400 }),
+    ));
+    const { snapshot, warnings } = await importPresentationPptx(bytes, "Native text");
+    expect(snapshot.elements.filter((element) => element.type === "text")).toMatchObject([
+      { content: { text: "Left\nRight\nCenter", align: "left", paragraphs } },
+    ]);
+    const arrow = snapshot.elements.find((element) => element.type === "shape");
+    expect(arrow).toMatchObject({ content: { preset: "rightArrow", text: "Go\nNow\nPlease", align: "left", paragraphs,
+      runs: [{ text: "Go", bold: true }, { text: "\n" }, { text: "Now", bold: true }, { text: "\n" }, { text: "Please", bold: true }],
+      body: { anchor: "top", insets: { left: 10, top: 10, right: 10, bottom: 10 } } } });
+    expect(warnings).toEqual([]);
+  });
+
+  it("keeps native shape labels and paragraph alignment in the direct reader", async () => {
+    const paragraphs = [{}, { align: "right" as const }, { align: "distributed" as const }];
+    const { bytes } = exportDeck(deck(shape("s", { preset: "rightArrow", text: "Go\nNow\nPlease", align: "left", paragraphs })));
+    expect((await importPresentationPptx(bytes, "Full reader")).warnings).toContainEqual({ slide: 1, code: "paragraphAlignment" });
+    const files = unzipSync(bytes);
+    delete files["[Content_Types].xml"];
+    const { snapshot } = await importPresentationPptx(zipSync(files), "Direct reader");
+    expect(snapshot.elements.filter((element) => element.type !== "frame")).toMatchObject([
+      { type: "shape", content: { preset: "rightArrow", text: "Go\nNow\nPlease", align: "left", paragraphs } },
+    ]);
+  });
+
   it("re-imports gradient, pattern, transparency, dashes, arrowheads, shadow, text box and character format", async () => {
     const { bytes } = exportDeck(deck(
       shape("g", { fillStyle: { type: "gradient", kind: "linear", angle: 90, stops: [{ color: "#ff0000", position: 0 }, { color: "#0000ff", position: 1, transparency: 0.5 }] } }),

@@ -93,7 +93,7 @@ export function pptxSlideTitle(files: PptxFiles, path: string) {
 export const pptxWarningCodes = [
   "unsupported", "formatting", "externalMedia", "missingMedia", "animations",
   "table", "tableAsText", "chartSimplified", "chartDropped", "customShape", "fillSimplified", "fontSizes",
-  "smartArt", "math", "media", "imageCrop", "transform", "textTruncated", "objectLimit", "fallback",
+  "smartArt", "math", "media", "imageCrop", "transform", "textTruncated", "shapeTextDetached", "paragraphAlignment", "objectLimit", "fallback",
 ] as const;
 export type PptxImportWarning = { slide: number; code: (typeof pptxWarningCodes)[number] };
 export type PptxImportMedia = { key: string; name: string; mime: string; bytes: Uint8Array };

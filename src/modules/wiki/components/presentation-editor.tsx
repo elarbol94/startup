@@ -22,6 +22,7 @@ import type { PresentationFormat } from "../lib/presentation-format";
 import { arrangePresentation, layoutRoots } from "../lib/presentation-layout";
 import { useLocale, useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
+import { toast } from "sonner";
 import { createId } from "@paralleldrive/cuid2";
 import { SelectionMode, Controls, ReactFlow, ReactFlowProvider, ViewportPortal, useReactFlow } from "@xyflow/react";
 import { Lock, Maximize2, Save, Square, TriangleAlert } from "lucide-react";
@@ -51,6 +52,7 @@ import { usePresentationCommandPalette } from "./presentation-editor/use-present
 import { usePresentationAutosave } from "./presentation-editor/use-presentation-autosave";
 import { usePresentationSaveState } from "./presentation-editor/use-presentation-save-state";
 import { PresentationSaveIndicator } from "./presentation-editor/presentation-save-indicator";
+import { PresentationRecoveryNotice } from "./presentation-editor/presentation-recovery-notice";
 import { usePresentationGestureBoundaries } from "./presentation-editor/use-presentation-gesture-boundaries";
 import { usePresentationSelectionEdits } from "./presentation-editor/use-presentation-selection-edits";
 import { usePresentationInsertion } from "./presentation-editor/use-presentation-insertion";
@@ -76,7 +78,7 @@ import { GridGuidesDialog } from "./presentation-editor/grid-guides-dialog";
 import { EditPointsOverlay, type EditPointsLabels } from "./presentation-editor/edit-points-overlay";
 import { formatCentimetres } from "../lib/presentation-grid";
 import { presentationSurface } from "../lib/presentation-ink";
-import { presentationElementCaption, presentationSceneElements, presentationSceneSteps } from "../lib/presentation";
+import { PRESENTATION_STEP_LIMIT, presentationDetails, presentationElementCaption, presentationSceneElements, presentationSceneSteps } from "../lib/presentation";
 import { useDetailScene } from "./presentation-editor/use-detail-scene";
 import { DetailSceneBar } from "./presentation-editor/detail-scene-bar";
 import { WikiImportDialog } from "./presentation-editor/wiki-import-dialog";
@@ -155,7 +157,7 @@ function Editor({
     presentation,
     (source) => initialPresentationCanvasState(source.elements, source.steps, source.background, source.settings, source.title),
   );
-  const [bridge] = useState(() => new PresentationBridge(collaboration, canvas, rawDispatch));
+  const [bridge] = useState(() => new PresentationBridge(collaboration, canvas, rawDispatch, () => toast.error(t("presentations.invalidEdit"), { id: "presentation-invalid-edit" })));
   const dispatch = bridge.dispatch;
   const undo = bridge.undo;
   useEffect(() => bridge.connect(), [bridge]);
@@ -271,7 +273,7 @@ function Editor({
   }, [elements, disabled, textEditing]);
   const clickSelection = usePresentationClickSelection({ elements, reactFlow, selectedIds, setSelectedIds, isMac, onClickSelected: editOnClick });
   // Only the open scene is drawn: the overview, or the one detail page being edited.
-  const detail = useDetailScene({ elements, steps, dispatch, disabled, setSelectedIds, reactFlow });
+  const detail = useDetailScene({ elements, steps, dispatch, ready: leaseReady, disabled, setSelectedIds, reactFlow });
   const [wikiImportOpen, setWikiImportOpen] = useState(false);
   const tDetails = useTranslations("wiki.presentations.details");
   const { hoverBadge, badgeIds } = useDetailBadges(selectedIds);
@@ -297,16 +299,18 @@ function Editor({
   const { rotateSelection, startScale, scaleSelection } = usePresentationSelectionTransforms({ commitElements, selectedSet, bridge });
 
   const { pendingElement, setPendingElement, viewportCenter, addElement, placePending } = usePresentationPlacement({
-    disabled, elements, dispatch, t, setSelectedIds, canvasRef, reactFlow, clearPlacement, reveal, textEditing,
+    disabled, elements, stepCount: steps.length, sceneId: detail.sceneId, dispatch, t, setSelectedIds, canvasRef, reactFlow, clearPlacement, reveal, textEditing,
   });
 
   const arrangementRoots = layoutRoots(elements, selectedSet);
   const arrangementDisabled = disabled || arrangementRoots.length < 2 || arrangementRoots.some(e => isPresentationElementLocked(elements, e.id) || (e.type === "shape" && e.content.connection));
   const connectObjects = (fromId: string, toId: string) => {
     const from = elements.find(e => e.id === fromId), to = elements.find(e => e.id === toId);
+    const { sceneOf } = presentationDetails(elements);
     if (disabled || !from || !to || fromId === toId || elements.length >= 500 || isPresentationElementLocked(elements, fromId)
+      || sceneOf(fromId) !== detail.sceneId || sceneOf(toId) !== detail.sceneId
       || (from.type === "shape" && from.content.connection) || (to.type === "shape" && to.content.connection)) return;
-    addElement({ id: createId(), type: "shape", x: 0, y: 0, width: 20, height: 20, rotation: 0,
+    addElement({ id: createId(), type: "shape", x: 0, y: 0, width: 20, height: 20, rotation: 0, parentId: detail.sceneId ?? undefined,
       content: { shape: "arrow", fill: "", stroke: "", strokeWidth: 3, opacity: 1, connection: { fromId, toId } } }, false);
   };
   const connectSelection = () => {
@@ -314,7 +318,7 @@ function Editor({
   };
 
   const selectionEdits = usePresentationSelectionEdits({
-    elements, dispatch, disabled, t, commitElements, selection, formatClipboard, setFormatClipboard, setSelectedIds,
+    elements, stepCount: steps.length, dispatch, disabled, t, commitElements, selection, formatClipboard, setFormatClipboard, setSelectedIds,
   });
   const { deleteSelection } = selectionEdits;
 
@@ -326,7 +330,7 @@ function Editor({
   const requestedElement = navigationQuery.get("element");
   const { flyTo } = usePresentationCamera({ reactFlow, requestedElement, presentationId: presentation.id, elements, steps, detail, setSelectedIds, setActiveStepId, setActivePanel });
 
-  const { updateStepDuration, addStep, updateStepNotes, sensors, onStepDragEnd } = usePresentationSteps({ commitSteps, selected, disabled, readOnly, setActiveStepId });
+  const { updateStepDuration, addStep, updateStepNotes, sensors, onStepDragEnd } = usePresentationSteps({ commitSteps, selected, stepCount: steps.length, disabled, readOnly, setActiveStepId });
 
   const { listHref, presentHref, printHref, flushThen, leaveVia, auxFlush } = usePresentationLeave({ flush, presentationId: presentation.id, router, sessionId, t, paused });
 
@@ -346,19 +350,18 @@ function Editor({
   /** The rail's "New frame": the next frame beside the last one on the path, like a new slide. */
   const addFrameAtEnd = () => {
     if (detail.sceneId) { addNestedFrame(); return; }
-    if (disabled || elements.length >= 500) return;
+    if (disabled || elements.length >= 500 || steps.length >= PRESENTATION_STEP_LIMIT) return;
     // New frames extend the overview's path, never a detail page's.
-    if (detail.sceneId) detail.show(null);
     const frame: PresentationElement = { id: createId(), type: "frame", ...nextFrameBounds(presentationSceneElements(elements, null), presentationSceneSteps(elements, steps, null)), rotation: 0, content: { label: "", shape: "rect", color: "" } };
-    dispatch(frameInsertionEdit([frame], current => [...current, frame], t));
+    dispatch(frameInsertionEdit([frame], current => [...current, frame], t, { sceneId: null }));
     setSelectedIds([frame.id]);
     flyTo(frame);
   };
-  const { galleryOpen, setGalleryOpen, drawTool, setDrawTool, setDrawLock, createDrawn } = usePresentationDrawTool({ disabled, elements, settings, dispatch, t, setSelectedIds, canvasRef, ribbon, textEditing });
+  const { galleryOpen, setGalleryOpen, drawTool, setDrawTool, setDrawLock, createDrawn } = usePresentationDrawTool({ disabled, elements, sceneId: detail.sceneId, settings, dispatch, t, setSelectedIds, canvasRef, ribbon, textEditing });
   const addFrame = () => { if (detail.sceneId) addNestedFrame(); else insertion.addFrame(); };
   const nestedFrameParent = selected && isSectionFrame(selected) ? selected : detail.trail.at(-1)?.frame;
   const nestedFrameDisabled = disabled || !nestedFrameParent || isPresentationElementLocked(elements, nestedFrameParent.id)
-    || elements.length >= 500 || steps.length >= 500 || nestedFrameParent.width < 40 || nestedFrameParent.height < 40;
+    || elements.length >= 500 || steps.length >= PRESENTATION_STEP_LIMIT || nestedFrameParent.width < 40 || nestedFrameParent.height < 40;
   const addNestedFrame = () => {
     if (nestedFrameDisabled || !nestedFrameParent) return;
     const frame = nestedPresentationFrame(nestedFrameParent, createId(), t("presentations.frameName", {
@@ -368,8 +371,7 @@ function Editor({
     setPendingElement(null);
     setDrawTool(null);
     // Preserve the explicit parent even when other frames overlap its center.
-    const edit = frameInsertionEdit([frame], current => [...current, frame], t);
-    dispatch({ ...edit, elements: current => [...current, frame] });
+    dispatch(frameInsertionEdit([frame], current => current.some(element => element.id === frame.parentId) ? [...current, frame] : current, t, { sceneId: detail.sceneId, keepParent: true }));
     setSelectedIds([frame.id]);
     flyTo(frame);
   };
@@ -390,12 +392,12 @@ function Editor({
     selected, selectedIds, selectedRoots, canMutate, elements, steps, dispatch, setSelectedIds, startTextEditing: textEditing.startEditing, t,
   });
   const clipboard = usePresentationClipboard({
-    selection, selectedIds, canMutate, elements, disabled, contextPosition, reactFlow, viewportCenter,
+    selection, selectedIds, canMutate, elements, sceneId: detail.sceneId, disabled, contextPosition, reactFlow, viewportCenter,
     presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef,
   });
   const placementFocus = usePlacementFocus(canvasRef, Boolean(pendingElement));
   const { commands, commandText, executeCommand, showMenuCommand } = usePresentationCommands({
-    t, studio, tDetails, interact, disabled, elements, steps, settings, canvas, selection, selectedIds, selected, selectedSet, selectedRoots, canMutate, uploading, restoring,
+    t, studio, tDetails, interact, disabled, elements, settings, canvas, selection, selectedIds, selected, selectedSet, selectedRoots, canMutate, uploading, restoring,
     insertion: { ...insertion, addFrame }, addNestedFrame, nestedFrameDisabled, setGalleryOpen, setInsertPicker, imageInputRef, mediaInputRef, selectionEdits, selectionCommands, clipboard, formatClipboard, dispatch, undo, reactFlow,
     panels, flush, flushThen, printHref, presentationId: presentation.id, setWorkspaceDialog, openHistory, detail, setWikiImportOpen, miniMapVisible, setMiniMapVisible,
     setSelectedIds, arrangementDisabled, connectSelection, updateElement, setShortcutHelp, formatting, view, setGridDialog,
@@ -418,7 +420,7 @@ function Editor({
     </>,
     saveStatus: <>
       <span role="status" aria-live="polite"><PresentationSaveIndicator state={saveState} /></span>
-      {(saveState === "error" || saveState === "offline") && <Button size="sm" variant="ghost" onClick={() => void flush()} disabled={disabled}><Save className="size-3.5" />{t("presentations.save")}</Button>}
+      {(saveState === "error" || saveState === "offline") && !collaboration?.hasRejectedChanges && <Button size="sm" variant="ghost" onClick={() => void flush()} disabled={disabled}><Save className="size-3.5" />{t("presentations.save")}</Button>}
     </>,
     // The player is server-rendered from the saved canvas, so the navigation waits for the
     // write rather than presenting a stale canvas. A modifier click still means "new tab" --
@@ -426,9 +428,10 @@ function Editor({
     // "From current stop" opens on the stop selected in the path panel.
     present: (variant) => {
       const fromCurrent = variant === "ribbonCurrent", ribbon = variant !== "titleBar";
-      const href = fromCurrent && activeStep ? `${presentHref}?from=${encodeURIComponent(activeStep.id)}` : presentHref;
-      return <PresentationStartButton href={href} ribbon={ribbon} fromCurrent={fromCurrent} startMode={settings.startMode}
-        disabled={!steps.length || restoring !== null || uploading || (fromCurrent && !activeStep)}
+      const freeOnly = elements.length > 0 && !steps.length;
+      const href = freeOnly ? `${presentHref}?mode=free` : fromCurrent && activeStep ? `${presentHref}?from=${encodeURIComponent(activeStep.id)}` : presentHref;
+      return <PresentationStartButton href={href} ribbon={ribbon} fromCurrent={fromCurrent} freeOnly={freeOnly} startMode={freeOnly ? "free" : settings.startMode}
+        disabled={!elements.length || restoring !== null || uploading || (fromCurrent && !activeStep)}
         leaveVia={leaveVia} auxFlush={auxFlush} />;
     },
     onLeave: () => flushThen(listHref, false), onSearch: openCommands,
@@ -450,6 +453,7 @@ function Editor({
       <InsertPickerDialog insertPicker={insertPicker} setInsertPicker={setInsertPicker} placementFocus={placementFocus} addShape={addShape} addStudioElement={addStudioElement} t={t} interact={interact} />
       {collaboration && <CollaborationStatus provider={collaboration} className="sr-only" />}
       <Held held={canvas.gestureActive}><PresentationRibbon model={ribbonModel} /></Held>
+      {collaboration && <PresentationRecoveryNotice collaboration={collaboration} />}
       <input ref={mediaInputRef} aria-label={studio("uploadMedia")} hidden type="file" accept="video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/wav" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadMedia(file); event.target.value = ""; }} />
       <input ref={imageInputRef} aria-label={t("presentations.uploadImage")} hidden type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
         onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void uploadImage(file); }} />
@@ -465,7 +469,7 @@ function Editor({
         </div>
       )}
 
-      {!conflict && readOnly && (
+      {!conflict && readOnly && !collaboration?.hasRejectedChanges && (
         <div className="flex items-center gap-2 border-b border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
           <Lock className="size-4 shrink-0" />
           <span>{!canEdit ? studio("viewOnly") : !leaseReady && lockedBy === null ? t("presentations.checkingAccess") : lockedBy ? t("presentations.lockedBy", { name: lockedBy }) : t("presentations.locked")}</span>
@@ -482,7 +486,12 @@ function Editor({
             if (placementClick.current) { placementClick.current = false; event.preventDefault(); event.stopPropagation(); return; }
             clickSelection.onClickCapture(event);
           }}
-          onDoubleClick={event => { const editedNode = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id; if (editedNode && editedNode === textEditing.editingId) { textEditing.onEditingDoubleClick(editedNode); return; } if (!pendingElement && !disabled && elements.length < 500) textEditing.onCanvasDoubleClick(event, () => addTextAt(reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY }))); }}
+          onMouseDownCapture={textEditing.onEditingMouseDown}
+          onDoubleClick={event => {
+            if (!pendingElement && !disabled && elements.length < 500) {
+              textEditing.onCanvasDoubleClick(event, () => addTextAt(reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY })));
+            }
+          }}
           onContextMenu={event => { if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return; event.preventDefault(); const node = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node"); if (node?.dataset.id) { const id = node.dataset.id; if (!selectionPath(elements, id).some(level => selectedIds.includes(level))) setSelectedIds([selectionTargetId(elements, id, selectedIds)]); } else clickSelection.onPaneContextMenu(event); setContextPosition({ x: event.clientX, y: event.clientY }); }}>
           {drawTool && !disabled && <PresentationDrawOverlay tool={drawTool} reactFlow={reactFlow} lookup={(id) => elements.find((element) => element.id === id)}
             onCreate={createDrawn} onCancel={() => { setDrawTool(null); setDrawLock(false); canvasRef.current?.focus(); }} label={t(`presentations.shapeGallery.shapes.${drawTool.id}`)} />}
@@ -548,7 +557,7 @@ function Editor({
             {elements.length > 0 && miniMapVisible && <PresentationMiniMap label={interact("minimapLabel")} />}
             <SnapGuides guides={dragPreview ? previewGuides : guides} />
             <PresentationDetailBadges elements={detail.elements} frameByBox={detail.frameByBox} onOpen={detail.open} showFor={badgeIds} onHover={hoverBadge}
-              createFor={!disabled && selection.length === 1 && !dragPreview && !(selected?.type === "shape" && selected.content.connection) && !(selected?.type === "frame" && detail.sceneId === selected.id) ? selected : null}
+              createFor={selected && detail.canCreate(selected.id) && !dragPreview && !(selected.type === "shape" && selected.content.connection) && detail.sceneId !== selected.id ? selected : null}
               openLabel={box => tDetails("openNamed", { name: presentationElementCaption(box) || tDetails("group") })} createLabel={tDetails("create")} />
             {settings.guides.show && <CanvasGuides guides={settings.guides.list} onChange={view.setGuides} createId={() => createId()} elements={elements} rulers={settings.ruler} disabled={disabled}
               format={cm => formatCentimetres(cm, locale)} labels={{ guide: t("presentations.gridGuides.guide"), addVertical: t("presentations.gridGuides.addVertical"), addHorizontal: t("presentations.gridGuides.addHorizontal"), delete: t("presentations.gridGuides.delete") }} />}
@@ -606,7 +615,7 @@ function Editor({
               onArrange={mode => { if (!arrangementDisabled) dispatch({ type: "edit", at: Date.now(), separate: true, elements: current => arrangePresentation(current, selectedSet, mode) }); }}
               arrangeDisabled={arrangementDisabled} rootCount={arrangementRoots.length} onConnect={connectObjects} onElements={commitElements}
               onSelect={(id) => { setSelectedIds([id]); const element = elements.find((candidate) => candidate.id === id); if (element) flyTo(element); }}
-              activeStep={activeStep} onSteps={commitSteps} background={background} onBackground={(color) => dispatch({ type: "touch", background: color })} />
+              activeStep={activeStep} stepCount={steps.length} onSteps={commitSteps} background={background} onBackground={(color) => dispatch({ type: "touch", background: color })} />
           </div>
         </WorkspacePanel>
       </div>

@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { createId } from "@paralleldrive/cuid2";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, Group, Link2, Ungroup } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import type { PresentationElement, PresentationStep } from "../../../lib/presentation";
+import { PRESENTATION_STEP_LIMIT, presentationDetails, type PresentationElement, type PresentationStep } from "../../../lib/presentation";
 import { isLinearShape } from "../../../lib/presentation-interactions";
 import { presentationAlignments, type PresentationAlignment } from "../../../lib/presentation-layout";
 import { presentationObjectTools } from "../../../lib/presentation-tools";
@@ -50,7 +50,9 @@ export function ConnectSection({ source, elements, disabled, onConnect }: {
   const t = useTranslations("wiki.presentations");
   const [targetId, setTargetId] = useState("");
   if (!presentationObjectTools([source]).connect) return null;
-  const candidates = elements.filter((element) => element.id !== source.id && presentationObjectTools([element]).connect);
+  const { sceneOf } = presentationDetails(elements);
+  const sceneId = sceneOf(source.id);
+  const candidates = elements.filter((element) => element.id !== source.id && sceneOf(element.id) === sceneId && presentationObjectTools([element]).connect);
   const name = (element: PresentationElement) => elementName(element, elements) || t(`elementTypes.${typeKey(element)}`);
   return <FormatSection title={t("layout.connect")} testId="properties-connect">
     {candidates.length ? <fieldset disabled={disabled} className="space-y-2">
@@ -62,15 +64,16 @@ export function ConnectSection({ source, elements, disabled, onConnect }: {
   </FormatSection>;
 }
 
-export function AnimationTab({ selected, activeStep, disabled, onSteps }: {
-  selected: PresentationElement; activeStep: PresentationStep | null; disabled: boolean;
+export function AnimationTab({ selected, activeStep, disabled, stepCount, onSteps }: {
+  selected: PresentationElement; activeStep: PresentationStep | null; disabled: boolean; stepCount: number;
   onSteps: (update: (steps: PresentationStep[]) => PresentationStep[]) => void;
 }) {
   const studio = useTranslations("presentationStudio");
   const t = useTranslations("wiki.presentations");
+  const atStepLimit = stepCount >= PRESENTATION_STEP_LIMIT;
   const step = activeStep?.elementId === selected.id ? activeStep : null;
   const addStep = (action: "fadeIn" | "fadeOut") => onSteps((steps) => {
-    if (steps.length >= 500) return steps;
+    if (steps.length >= PRESENTATION_STEP_LIMIT) return steps;
     const at = activeStep ? steps.findIndex((candidate) => candidate.id === activeStep.id) + 1 : steps.length;
     const next = [...steps]; next.splice(at, 0, { id: createId(), elementId: selected.id, action, animationMs: 300 });
     return next;
@@ -79,7 +82,7 @@ export function AnimationTab({ selected, activeStep, disabled, onSteps }: {
     <FormatSection title={studio("animation")} open testId="properties-animation">
       <p className="text-xs text-muted-foreground">{studio("animationHint")}</p>
       <div className="grid grid-cols-2 gap-1">{(["fadeIn", "fadeOut"] as const).map((action) =>
-        <Button key={action} type="button" size="sm" variant="outline" onClick={() => addStep(action)}>{studio(action)}</Button>)}</div>
+        <Button key={action} type="button" size="sm" variant="outline" disabled={atStepLimit} title={atStepLimit ? t("stepLimit") : undefined} onClick={() => addStep(action)}>{studio(action)}</Button>)}</div>
     </FormatSection>
     {step && <FormatSection title={t("properties.sections.currentStep")} open>
       <SelectField label={studio("stepAction")} value={step.action ?? "camera"} options={(["camera", "fadeIn", "fadeOut"] as const).map((action) => ({ value: action, label: studio(action) }))}

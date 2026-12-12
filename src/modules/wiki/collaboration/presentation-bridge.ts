@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { ySyncPluginKey } from "@tiptap/y-tiptap";
-import { presentationCanvasReducer, type PresentationCanvasAction, type PresentationCanvasState } from "../lib/presentation";
+import { presentationCanvasReducer, presentationSnapshotSchema, type PresentationCanvasAction, type PresentationCanvasState } from "../lib/presentation";
 import { LOCAL, patchPresentation, presentationJSON } from "./codec";
 import { presentationValuesEqual } from "../lib/presentation-merge";
 import type { CollaborationClient } from "./provider";
@@ -17,7 +17,7 @@ export class PresentationBridge {
   private state: PresentationCanvasState;
   undo: Y.UndoManager | null = null;
   private gestureChanged = false;
-  constructor(private provider: CollaborationClient | null, initial: PresentationCanvasState, private notify: (action: PresentationCanvasAction) => void) { this.state = initial; }
+  constructor(private provider: CollaborationClient | null, initial: PresentationCanvasState, private notify: (action: PresentationCanvasAction) => void, private onInvalid?: () => void) { this.state = initial; }
   connect = () => {
     if (!this.provider) return () => {};
     const doc = this.provider.doc;
@@ -71,10 +71,15 @@ export class PresentationBridge {
     const previous = this.state;
     const next = presentationCanvasReducer(previous, action);
     if (next === previous) return;
-    if (previous.gestureActive && ["edit", "geometry"].includes(action.type) && !presentationValuesEqual(snapshotOf(previous), snapshotOf(next))) this.gestureChanged = true;
+    const canvasEdit = action.type === "edit" || action.type === "touch" || action.type === "geometry";
+    const snapshotChanged = canvasEdit && !presentationValuesEqual(snapshotOf(previous), snapshotOf(next));
+    if (snapshotChanged && !presentationSnapshotSchema.safeParse(snapshotOf(next)).success) {
+      this.onInvalid?.();
+      return;
+    }
+    if (previous.gestureActive && snapshotChanged && action.type !== "touch") this.gestureChanged = true;
     this.state = next;
-    if (this.provider && ["edit", "touch", "geometry"].includes(action.type)) {
-      if (presentationValuesEqual(snapshotOf(previous), snapshotOf(next))) { this.notify(action); return; }
+    if (this.provider && snapshotChanged) {
       this.lastRead = null;
       // The patch's afterTransaction runs sync(), which reads the document already.
       patchPresentation(this.provider.doc, previous, next);

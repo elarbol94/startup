@@ -9,7 +9,7 @@ import { Plus, SquarePlus, Target } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { useCollaborationContext } from "../../collaboration/ui";
-import { parseSecondsInput, retargetStep, stepLabel, stepTarget, type PresentationCanvasAction, type PresentationElement, type PresentationSettings, type PresentationSnapshot, type PresentationStep } from "../../lib/presentation";
+import { PRESENTATION_STEP_LIMIT, parseSecondsInput, retargetStep, stepLabel, stepTarget, type PresentationCanvasAction, type PresentationElement, type PresentationSettings, type PresentationSnapshot, type PresentationStep } from "../../lib/presentation";
 import { PresentationStepThumbnail } from "./presentation-step-thumbnail";
 import type { PresentationRecord } from "../../presentation-queries";
 import { DraftInput } from "./draft-fields";
@@ -45,13 +45,14 @@ export function PresentationPathPanel({
 }) {
   const t = useTranslations("wiki");
   const studio = useTranslations("presentationStudio");
+  const atStepLimit = scene.steps.length >= PRESENTATION_STEP_LIMIT;
   return (<>
     <p className="mt-1 text-xs text-muted-foreground">{t("presentations.pathDescription")}</p>
     <div className="mt-2 grid grid-cols-2 gap-1.5">
-      <Button type="button" size="sm" disabled={disabled || steps.length >= 500 || scene.elements.length >= 500} onClick={onNewFrame}>
+      <Button type="button" size="sm" disabled={disabled || atStepLimit || scene.elements.length >= 500} title={atStepLimit ? t("presentations.stepLimit") : undefined} onClick={onNewFrame}>
         <SquarePlus className="size-3.5" />{t("presentations.newFrame")}
       </Button>
-      <Button type="button" variant="outline" size="sm" disabled={!selected || disabled || steps.length >= 500} onClick={addStep}>
+      <Button type="button" variant="outline" size="sm" disabled={!selected || disabled || atStepLimit} title={atStepLimit ? t("presentations.stepLimit") : undefined} onClick={addStep}>
         <Plus className="size-3.5" />{t("presentations.addStep")}
       </Button>
     </div>

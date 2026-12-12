@@ -1,5 +1,6 @@
 "use server";
 
+import { remapConnection } from "./lib/presentation-connectors";
 import { presentationMedia } from "./lib/presentation-media";
 import { roomExists, mutateRoom, wireRoom } from "./collaboration/store";
 import { patchPresentation, presentationJSON, patchMap, LOCAL } from "./collaboration/codec";
@@ -294,8 +295,21 @@ export async function restorePresentationRevision(input: { revisionId: string; s
       // A restored object receives a new identity if its old identity was deleted.
       const deleted = doc.getMap("elements-deleted");
       const ids = new Map(snapshot.elements.filter(element => deleted.has(element.id)).map(element => [element.id, crypto.randomUUID()]));
-      snapshot.elements = snapshot.elements.map(element => ({ ...element, id: ids.get(element.id) ?? element.id, ...(element.parentId ? { parentId: ids.get(element.parentId) ?? element.parentId } : {}) }));
-      snapshot.steps = snapshot.steps.map(step => ({ ...step, id: doc.getMap("steps-deleted").has(step.id) ? crypto.randomUUID() : step.id, elementId: ids.get(step.elementId) ?? step.elementId }));
+      const restoredId = (id: string) => ids.get(id) ?? id;
+      snapshot.elements = snapshot.elements.map(element => {
+        const identity = {
+          id: restoredId(element.id),
+          ...(element.parentId && { parentId: restoredId(element.parentId) }),
+          ...(element.detailId && { detailId: restoredId(element.detailId) }),
+        };
+        if (element.type !== "shape" || !element.content.connection) return { ...element, ...identity };
+        const connection = remapConnection(element.content.connection, restoredId, { x: 0, y: 0 });
+        return { ...element, ...identity, content: { ...element.content, connection } };
+      });
+      const deletedSteps = doc.getMap("steps-deleted");
+      snapshot.steps = snapshot.steps.map(step => ({
+        ...step, id: deletedSteps.has(step.id) ? crypto.randomUUID() : step.id, elementId: restoredId(step.elementId),
+      }));
       patchPresentation(doc, presentationJSON(doc), snapshot);
     });
     revalidatePresentations(current.id);

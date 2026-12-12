@@ -7,7 +7,11 @@ import {
   liveSessionCodeSchema,
   liveSessionFollowPath,
   normalizeLiveSessionCode,
+  liveAudienceSnapshot,
+  liveCameraSchema,
+  liveSnapshotSchema,
 } from "./live-session";
+import { defaultPresentationSettings } from "./presentation-model";
 
 describe("generateLiveSessionCode", () => {
   it("produces a code of the expected length from the unambiguous alphabet", () => {
@@ -69,5 +73,23 @@ describe("isLiveSessionStale", () => {
 describe("liveSessionFollowPath", () => {
   it("points at the follow route", () => {
     expect(liveSessionFollowPath("ABC234")).toBe("/wiki/presentations/follow/ABC234");
+  });
+});
+
+describe("live session audience state", () => {
+  it("retains the pinned path while removing every speaker note", () => {
+    const snapshot = liveSnapshotSchema.parse({ title: "Deck", elements: [
+      { id: "frame", type: "frame", x: 0, y: 0, width: 960, height: 540, content: { label: "Slide" }, source: { pageId: "private-page", sectionId: "section" } },
+    ], background: "", settings: defaultPresentationSettings,
+      steps: [{ id: "removed-later", elementId: "frame", notes: "private" }, { id: "next", elementId: "other", notes: "secret" }] });
+    const audience = liveAudienceSnapshot(snapshot);
+    expect(audience.steps.map(step => step.id)).toEqual(["removed-later", "next"]);
+    expect(JSON.stringify(audience)).not.toContain("private");
+    expect(JSON.stringify(audience)).not.toContain("secret");
+  });
+  it("rejects degenerate and non-finite camera bounds", () => {
+    expect(liveCameraSchema.safeParse({ x: 0, y: 0, width: 100, height: 50 }).success).toBe(true);
+    expect(liveCameraSchema.safeParse({ x: 0, y: 0, width: 0, height: 50 }).success).toBe(false);
+    expect(liveCameraSchema.safeParse({ x: Infinity, y: 0, width: 100, height: 50 }).success).toBe(false);
   });
 });

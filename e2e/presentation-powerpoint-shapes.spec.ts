@@ -43,6 +43,9 @@ test("the gallery's preset star has PowerPoint's yellow handle, which adjusts it
 
 test("line ends glue to connection sites, follow their shapes, route as elbows and come loose on empty canvas", async ({ page }) => {
   const id = await seed(page, false, false, [rect("a", 0, 0), rect("b", 700, 300), arrow], { steps: [], waitFor: "line" });
+  await expect(node(page, "a")).toBeInViewport();
+  await expect(node(page, "b")).toBeInViewport();
+  await expect(node(page, "line")).toBeInViewport();
   await node(page, "line").click();
   const start = page.locator('[data-line-end="0"]'), end = page.locator('[data-line-end="1"]');
   await expect(start).toBeVisible();

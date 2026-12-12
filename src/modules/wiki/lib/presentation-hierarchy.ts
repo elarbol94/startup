@@ -1,7 +1,7 @@
 // Element ordering, duplication, frame nesting, locking and grouping on the presentation
 // canvas. Re-exported by presentation.ts.
 import { presentationCameraBounds, unionBounds } from "./presentation-geometry";
-import type { PresentationElement, PresentationFrameElement } from "./presentation-model";
+import { PRESENTATION_ELEMENT_SIZE, type PresentationElement, type PresentationFrameElement } from "./presentation-model";
 import { remapConnection } from "./presentation-connectors";
 
 /**
@@ -72,17 +72,38 @@ export function isPresentationElementLocked(elements: PresentationElement[], id:
   return Boolean(elements.find((element) => element.id === id)?.locked || presentationAncestors(elements, id).some((element) => element.locked));
 }
 
+export function presentationGroupBounds(roots: PresentationElement[]) {
+  const bounds = unionBounds(roots);
+  const { min, max } = PRESENTATION_ELEMENT_SIZE;
+  return bounds && Number.isFinite(bounds.width) && Number.isFinite(bounds.height)
+    && bounds.width >= min && bounds.height >= min && bounds.width <= max && bounds.height <= max ? bounds : null;
+}
+
 export function groupPresentationElements(elements: PresentationElement[], ids: Set<string>, groupId: string): PresentationElement[] {
   const selected = elements.filter((element) => ids.has(element.id) && !isPresentationElementLocked(elements, element.id));
   const roots = selected.filter((element) => !presentationAncestors(elements, element.id).some((parent) => ids.has(parent.id)));
-  const bounds = unionBounds(roots);
+  const bounds = presentationGroupBounds(roots);
   if (!bounds || roots.length < 2 || elements.length >= 500) return elements;
-  const parentId = roots.every((element) => element.parentId === roots[0].parentId) ? roots[0].parentId : undefined;
+  const ancestors = roots.map((element) => presentationAncestors(elements, element.id));
+  const parentId = ancestors[0].find((candidate) => ancestors.every((chain) => chain.includes(candidate)))?.id;
   const rootIds = new Set(roots.map((element) => element.id));
   return [...elements.map((element) => rootIds.has(element.id) ? { ...element, parentId: groupId } : element), {
     id: groupId, type: "frame", ...bounds, rotation: 0, parentId,
     content: { label: "", shape: "none", color: "", isGroup: true },
   }];
+}
+
+export function attachContainedPresentationElements(elements: PresentationElement[], frameId: string): PresentationElement[] {
+  const frame = elements.find((element) => element.id === frameId);
+  if (frame?.type !== "frame" || frame.content.isGroup || isPresentationElementLocked(elements, frameId)) return elements;
+  const excluded = new Set([frameId, ...presentationAncestors(elements, frameId).map((ancestor) => ancestor.id)]);
+  const contained = elements.filter((element) => !element.parentId && !excluded.has(element.id)
+    && !isPresentationElementLocked(elements, element.id)
+    && element.x >= frame.x && element.y >= frame.y
+    && element.x + element.width <= frame.x + frame.width && element.y + element.height <= frame.y + frame.height);
+  if (!contained.length) return elements;
+  const ids = new Set(contained.map((element) => element.id));
+  return elements.map((element) => ids.has(element.id) ? { ...element, parentId: frameId } : element);
 }
 
 export function ungroupPresentationElements(elements: PresentationElement[], id: string): PresentationElement[] {
@@ -156,8 +177,12 @@ export function frameAtPoint(
  * roots are considered; group children, locked elements, connectors (which follow their
  * objects) and wiki-linked frames (whose parent is document structure) keep their parent.
  */
-export function assignFrameMembership(elements: PresentationElement[], rootIds: Iterable<string>): PresentationElement[] {
+export function assignFrameMembership(elements: PresentationElement[], rootIds: Iterable<string>, scope?: {
+  candidates: ReadonlySet<string>;
+  fallbackParentId?: string;
+}): PresentationElement[] {
   const byId = new Map(elements.map((element) => [element.id, element]));
+  const frames = scope ? elements.filter((element) => scope.candidates.has(element.id)) : elements;
   const parents = new Map<string, string | undefined>();
   for (const id of new Set(rootIds)) {
     const element = byId.get(id);
@@ -165,8 +190,10 @@ export function assignFrameMembership(elements: PresentationElement[], rootIds: 
       || (element.type === "shape" && element.content.connection)) continue;
     const parent = element.parentId ? byId.get(element.parentId) : undefined;
     if (parent?.type === "frame" && parent.content.isGroup) continue;
-    const target = frameAtPoint(elements, { x: element.x + element.width / 2, y: element.y + element.height / 2 }, { exclude: [id], minArea: area(element) });
-    if (target?.id !== element.parentId) parents.set(id, target?.id);
+    const excluded = scope ? presentationDescendants(elements, new Set([id])) : [id];
+    const target = frameAtPoint(frames, { x: element.x + element.width / 2, y: element.y + element.height / 2 }, { exclude: excluded, minArea: area(element) });
+    const parentId = target?.id ?? scope?.fallbackParentId;
+    if (parentId !== element.parentId) parents.set(id, parentId);
   }
   if (!parents.size) return elements;
   return elements.map((element) => {

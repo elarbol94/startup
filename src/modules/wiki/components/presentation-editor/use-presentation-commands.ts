@@ -8,11 +8,12 @@ import type { useReactFlow } from "@xyflow/react";
 import type { EditorSearchCommand } from "../editor-command-search";
 import { downloadPresentationPptx } from "../presentation-pptx-download";
 import type { PresentationNode } from "../presentation-canvas";
-import { isLinearShape, mutableSelection, reorderSelection, selectionRoots } from "../../lib/presentation-interactions";
+import { isLinearShape, reorderSelection, selectionRoots } from "../../lib/presentation-interactions";
 import { isTextHost } from "../../lib/presentation-text-host";
 import { arrangePresentation, presentationAlignments } from "../../lib/presentation-layout";
+import { isSectionFrame } from "../../lib/presentation-frames";
 import type { PresentationFormat } from "../../lib/presentation-format";
-import { isPresentationElementLocked, presentationAncestors, presentationDescendants, type PresentationCanvasAction, type PresentationCanvasState, type PresentationElement, type PresentationSettings, type PresentationStep } from "../../lib/presentation";
+import { isPresentationElementLocked, PRESENTATION_STEP_LIMIT, presentationAncestors, presentationDescendants, presentationGroupBounds, type PresentationCanvasAction, type PresentationCanvasState, type PresentationElement, type PresentationSettings } from "../../lib/presentation";
 import type { PresentationBridge } from "../../collaboration/presentation-bridge";
 import { presentationShapeToolCommands } from "./presentation-shortcuts";
 import type { useDetailScene } from "./use-detail-scene";
@@ -27,7 +28,7 @@ import type { usePresentationWorkspacePanels } from "./use-presentation-workspac
 const CAMERA_DURATION = 700;
 
 export function usePresentationCommands({
-  t, studio, tDetails, interact, disabled, elements, steps, settings, canvas, selection, selectedIds, selected, selectedSet, selectedRoots, canMutate, uploading, restoring,
+  t, studio, tDetails, interact, disabled, elements, settings, canvas, selection, selectedIds, selected, selectedSet, selectedRoots, canMutate, uploading, restoring,
   insertion, addNestedFrame, nestedFrameDisabled, setGalleryOpen, setInsertPicker, imageInputRef, mediaInputRef, selectionEdits, selectionCommands, clipboard, formatClipboard, dispatch, undo, reactFlow,
   panels, flush, flushThen, printHref, presentationId, setWorkspaceDialog, openHistory, detail, setWikiImportOpen, miniMapVisible, setMiniMapVisible,
   setSelectedIds, arrangementDisabled, connectSelection, updateElement, setShortcutHelp, formatting, view, setGridDialog,
@@ -38,7 +39,6 @@ export function usePresentationCommands({
   interact: (key: string) => string;
   disabled: boolean;
   elements: PresentationElement[];
-  steps: PresentationStep[];
   settings: PresentationSettings;
   canvas: PresentationCanvasState;
   selection: PresentationElement[];
@@ -91,17 +91,23 @@ export function usePresentationCommands({
   const commandText = t("presentations.commands.title");
   const unavailable = t("presentations.commands.unavailable");
   const insertReason = disabled ? unavailable : elements.length >= 500 ? t("presentations.elementLimit") : undefined;
+  const stepReason = canvas.steps.length >= PRESENTATION_STEP_LIMIT ? t("presentations.stepLimit") : undefined;
+  const duplicateIds = presentationDescendants(elements, selectedSet);
+  const duplicateSteps = elements.filter((element) => duplicateIds.has(element.id) && isSectionFrame(element)).length;
+  const duplicateReason = !selection.length ? t("presentations.commands.selectFirst") : !canMutate ? unavailable
+    : elements.length + duplicateIds.size > 500 ? t("presentations.elementLimit")
+      : canvas.steps.length + duplicateSteps > PRESENTATION_STEP_LIMIT ? t("presentations.stepLimit") : undefined;
   const baseCommands: EditorSearchCommand[] = [
     { id: "addText", label: t("presentations.addText"), execute: addText, disabledReason: insertReason, group: commandText },
-    { id: "addFrame", label: t("presentations.addFrame"), execute: addFrame, disabledReason: insertReason, group: commandText },
-    { id: "addNestedFrame", label: t("presentations.addNestedFrame"), execute: addNestedFrame, disabledReason: nestedFrameDisabled ? unavailable : undefined, group: commandText },
+    { id: "addFrame", label: t("presentations.addFrame"), execute: addFrame, disabledReason: insertReason ?? stepReason, group: commandText },
+    { id: "addNestedFrame", label: t("presentations.addNestedFrame"), execute: addNestedFrame, disabledReason: nestedFrameDisabled ? (insertReason ?? stepReason ?? unavailable) : undefined, group: commandText },
     { id: "addShape", label: t("presentations.addShape"), execute: () => setGalleryOpen(true), disabledReason: insertReason, group: commandText },
     ...presentationShapeToolCommands({ addShape, label: shape => t(`presentations.shapeKinds.${shape}`), disabledReason: insertReason, group: commandText }),
     { id: "addChart", label: studio("addChart"), execute: () => setInsertPicker("chart"), disabledReason: insertReason, group: commandText },
     { id: "addIcon", label: studio("addIcon"), execute: () => setInsertPicker("icon"), disabledReason: insertReason, group: commandText },
     { id: "addImage", label: t("presentations.addImage"), execute: () => imageInputRef.current?.click(), disabledReason: insertReason || (uploading ? unavailable : undefined), group: commandText },
     { id: "uploadMedia", label: studio("uploadMedia"), execute: () => mediaInputRef.current?.click(), disabledReason: insertReason || (uploading ? unavailable : undefined), group: commandText },
-    { id: "duplicateSelection", label: t("presentations.duplicateElement"), execute: () => duplicateSelection(selectedIds), disabledReason: disabled || !mutableSelection(elements, selectedIds) ? unavailable : !selection.length ? t("presentations.commands.selectFirst") : elements.length + presentationDescendants(elements, new Set(selectedIds)).size > 500 ? t("presentations.elementLimit") : undefined, contextPriority: selection.length ? 1 : 0, group: commandText },
+    { id: "duplicateSelection", label: t("presentations.duplicateElement"), execute: () => duplicateSelection(selectedIds), disabledReason: duplicateReason, contextPriority: selection.length ? 1 : 0, group: commandText },
     { id: "deleteSelection", label: t("presentations.deleteElement"), execute: () => deleteSelection(selectedIds), disabledReason: disabled ? unavailable : !selection.length ? t("presentations.commands.selectFirst") : selection.every(element => isPresentationElementLocked(elements, element.id)) ? unavailable : undefined, group: commandText },
     { id: "undo", label: t("editor.toolbar.undo"), execute: () => dispatch({ type: "undo" }), disabledReason: disabled || !(undo ? undo.canUndo() : canvas.past.length) ? unavailable : undefined, group: commandText },
     { id: "redo", label: t("editor.toolbar.redo"), execute: () => dispatch({ type: "redo" }), disabledReason: disabled || !(undo ? undo.canRedo() : canvas.future.length) ? unavailable : undefined, group: commandText },
@@ -110,14 +116,14 @@ export function usePresentationCommands({
     ...(["properties", "design", "assets", "comments"] as const).map(panel => ({ id: panel, label: t(`workspace.${panel}`), execute: () => openPanel(panel), active: activePanel === panel, group: commandText })),
     { id: "save", label: t("presentations.save"), execute: () => { void flush(); }, disabledReason: disabled ? unavailable : undefined, group: commandText },
     { id: "share", label: t("workspace.share"), execute: () => setWorkspaceDialog("sharing"), group: commandText },
-    { id: "exportPdf", label: t("presentations.exportPdf"), execute: () => flushThen(printHref, true), disabledReason: !steps.length || restoring !== null || uploading ? unavailable : undefined, group: commandText },
+    { id: "exportPdf", label: t("presentations.exportPdf"), execute: () => flushThen(printHref, true), disabledReason: !elements.length || restoring !== null || uploading ? unavailable : undefined, group: commandText },
     { id: "exportPptx", label: `${t("presentations.ribbon.exportAs")} ${t("presentations.exportPptx")}`, execute: () => void downloadPresentationPptx(presentationId, flush, { saveFailed: t("presentations.leaveSaveFailed"), failed: t("presentations.exportPptxFailed"), placeholders: t("presentations.exportPptxPlaceholders") }), disabledReason: restoring !== null || uploading ? unavailable : undefined, group: commandText },
     { id: "history", label: t("presentations.history"), execute: openHistory, group: commandText },
     { id: "playback", label: t("presentations.playbackSettings"), execute: () => setWorkspaceDialog("playback"), group: commandText },
-    { id: "openDetail", label: selected && detail.frameByBox.has(selected.id) ? tDetails("open") : tDetails("create"), execute: () => { if (selected) detail.open(selected.id); }, disabledReason: !selected || selected.type === "shape" && selected.content.connection ? t("presentations.commands.selectFirst") : !detail.frameByBox.has(selected.id) && insertReason ? insertReason : undefined, group: commandText },
+    { id: "openDetail", label: selected && detail.frameByBox.has(selected.id) ? tDetails("open") : tDetails("create"), execute: () => { if (selected) detail.open(selected.id); }, disabledReason: !selected || selected.type === "shape" && selected.content.connection ? t("presentations.commands.selectFirst") : detail.frameByBox.has(selected.id) || detail.canCreate(selected.id) ? undefined : (insertReason ?? stepReason ?? unavailable), group: commandText },
     { id: "closeDetail", label: tDetails("close"), execute: detail.close, disabledReason: detail.sceneId ? undefined : unavailable, group: commandText },
-    { id: "removeDetail", label: tDetails("remove"), execute: () => { if (selected) detail.remove(selected.id); }, disabledReason: !disabled && selected && detail.frameByBox.has(selected.id) ? undefined : unavailable, group: commandText },
-    { id: "importWiki", label: tDetails("importWiki"), execute: () => setWikiImportOpen(true), disabledReason: !disabled && detail.sceneId ? undefined : unavailable, group: commandText },
+    { id: "removeDetail", label: tDetails("remove"), execute: () => { if (selected) detail.remove(selected.id); }, disabledReason: selected && detail.canRemove(selected.id) ? undefined : unavailable, group: commandText },
+    { id: "importWiki", label: tDetails("importWiki"), execute: () => setWikiImportOpen(true), disabledReason: !disabled && detail.sceneId && !isPresentationElementLocked(elements, detail.sceneId) ? undefined : unavailable, group: commandText },
     { id: "toggleMiniMap", label: t("presentations.ribbon.miniMap"), execute: () => setMiniMapVisible(value => !value), active: miniMapVisible, disabledReason: elements.length ? undefined : unavailable, group: commandText },
   ];
   const executeCommand = (id: string) => { const command = commands.find(c => c.id === id); if (command && !command.disabledReason) command.execute(); };
@@ -127,7 +133,7 @@ export function usePresentationCommands({
     { id: "cut", label: interact("cut"), execute: () => copySelection(true), group: commandText, disabledReason: (canMutate) ? undefined : unavailable },
     { id: "paste", label: interact("paste"), execute: pasteSelection, group: commandText, disabledReason: (!disabled) ? undefined : unavailable },
     { id: "selectAll", label: interact("selectAll"), execute: () => setSelectedIds(selectionRoots(elements, detail.elements.map(e => e.id)).map(e => e.id)), group: commandText, disabledReason: (detail.elements.length > 0) ? undefined : unavailable },
-    { id: "group", label: interact("group"), execute: groupSelection, group: commandText, disabledReason: (canMutate && selectedRoots.length >= 2 && elements.length < 500) ? undefined : unavailable },
+    { id: "group", label: interact("group"), execute: groupSelection, group: commandText, disabledReason: !canMutate || selectedRoots.length < 2 ? unavailable : insertReason ?? (!presentationGroupBounds(selectedRoots) ? t("presentations.groupTooLarge") : undefined) },
     { id: "ungroup", label: interact("ungroup"), execute: ungroupSelection, group: commandText, disabledReason: (canMutate && selectedRoots.some(e => e.type === "frame" && e.content.isGroup)) ? undefined : unavailable },
     { id: "editText", label: interact("editText"), execute: editText, group: commandText, disabledReason: (canMutate && isTextHost(selected)) ? undefined : unavailable },
     { id: "copyFormat", label: interact("copyFormat"), execute: copyObjectFormat, group: commandText, disabledReason: (selection.length === 1) ? undefined : unavailable },

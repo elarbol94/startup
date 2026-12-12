@@ -111,7 +111,9 @@ export function usePresentationAutosave({
     const warn = (event: BeforeUnloadEvent) => {
       const draft = document.activeElement;
       const editing = draft instanceof HTMLElement && draft.matches("[data-draft-pending]");
-      const unsynced = collaboration ? collaboration.hasPendingChanges : latestRef.current.canvas.dirty || status === "saving";
+      const unsynced = collaboration
+        ? collaboration.hasPendingChanges && !(collaboration.hasRejectedChanges && collaboration.recoveryAvailable)
+        : latestRef.current.canvas.dirty || status === "saving";
       if (!unsynced && !editing) return;
       event.preventDefault();
       event.returnValue = "";

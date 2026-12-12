@@ -7,7 +7,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { toast } from "sonner";
 import { ungroupSteps } from "../../lib/presentation-interactions";
 import { isTextHost } from "../../lib/presentation-text-host";
-import { groupPresentationElements, ungroupPresentationElements, type PresentationCanvasAction, type PresentationElement, type PresentationStep } from "../../lib/presentation";
+import { groupPresentationElements, presentationGroupBounds, PRESENTATION_STEP_LIMIT, ungroupPresentationElements, type PresentationCanvasAction, type PresentationElement, type PresentationStep } from "../../lib/presentation";
 
 export function usePresentationSelectionCommands({
   selected, selectedIds, selectedRoots, canMutate, elements, steps, dispatch, setSelectedIds, startTextEditing, t,
@@ -24,7 +24,7 @@ export function usePresentationSelectionCommands({
   t: ReturnType<typeof useTranslations<"wiki">>;
 }) {
   const groupSelection = useCallback(() => {
-    if (!canMutate || selectedRoots.length < 2 || elements.length >= 500) return;
+    if (!canMutate || selectedRoots.length < 2 || elements.length >= 500 || !presentationGroupBounds(selectedRoots)) return;
     const id = createId();
     dispatch({ type: "edit", at: Date.now(), separate: true, elements: current => groupPresentationElements(current, new Set(selectedRoots.map(e => e.id)), id) });
     setSelectedIds([id]);
@@ -33,7 +33,7 @@ export function usePresentationSelectionCommands({
     if (!canMutate) return;
     const groups = new Set(selectedRoots.filter(e => e.type === "frame" && e.content.isGroup).map(e => e.id));
     const nextSteps = ungroupSteps(steps, elements, groups, createId);
-    if (nextSteps.length > 500) { toast.error(t("presentations.elementLimit")); return; }
+    if (nextSteps.length > PRESENTATION_STEP_LIMIT) { toast.error(t("presentations.stepLimit")); return; }
     dispatch({ type: "edit", at: Date.now(), separate: true,
       elements: current => [...groups].reduce((next, id) => ungroupPresentationElements(next, id), current), steps: () => nextSteps });
     setSelectedIds(elements.filter(e => e.parentId && groups.has(e.parentId)).map(e => e.id));

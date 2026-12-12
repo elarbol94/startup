@@ -6,15 +6,16 @@ import type { useTranslations } from "next-intl";
 import { setLineEnd } from "../../lib/presentation-connectors";
 import { applyDefaults } from "../../lib/presentation-shape-defaults";
 import type { PresetGalleryEntry } from "../../lib/preset-shapes/preset-gallery";
-import type { PresentationCanvasAction, PresentationElement, PresentationSettings } from "../../lib/presentation";
+import type { PresentationCanvasAction, PresentationElement, PresentationSceneId, PresentationSettings } from "../../lib/presentation";
 import type { DrawGlue } from "./presentation-draw-overlay";
 import { frameInsertionEdit } from "./use-presentation-frames";
 import type { useRibbonState } from "./ribbon/use-ribbon-state";
 import type { usePresentationTextEditing } from "./use-presentation-text-editing";
 
-export function usePresentationDrawTool({ disabled, elements, settings, dispatch, t, setSelectedIds, canvasRef, ribbon, textEditing }: {
+export function usePresentationDrawTool({ disabled, elements, sceneId, settings, dispatch, t, setSelectedIds, canvasRef, ribbon, textEditing }: {
   disabled: boolean;
   elements: PresentationElement[];
+  sceneId: PresentationSceneId;
   settings: PresentationSettings;
   dispatch: (action: PresentationCanvasAction) => void;
   t: ReturnType<typeof useTranslations<"wiki">>;
@@ -35,7 +36,7 @@ export function usePresentationDrawTool({ disabled, elements, settings, dispatch
     canvasRef.current?.focus();
     if (disabled || elements.length >= 500) return;
     // New objects start in the presentation's default format (Set as Default Shape / Line / Text Box).
-    const element = applyDefaults(drawn, settings.defaults);
+    const element = applyDefaults({ ...drawn, parentId: sceneId ?? undefined }, settings.defaults);
     dispatch(frameInsertionEdit([element], current => {
       const byId = new Map(current.map(e => [e.id, e]));
       let next = element;
@@ -44,7 +45,7 @@ export function usePresentationDrawTool({ disabled, elements, settings, dispatch
         if (next.type === "shape" && glued) next = setLineEnd(next, end, { element: glued, site: target.site }, byId);
       }
       return [...current, next];
-    }, t));
+    }, t, { sceneId }));
     setSelectedIds([element.id]);
     // A drawn shape brings Formformat forward, as in PowerPoint.
     if (element.type === "shape") ribbon.showContextual();

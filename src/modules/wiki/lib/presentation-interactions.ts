@@ -38,18 +38,20 @@ export function parsePresentationClipboard(raw: string) {
   if (raw.length > 5_000_000) throw new Error("Clipboard too large");
   return presentationClipboardSchema.parse(JSON.parse(raw)).elements;
 }
-export function pastePresentationObjects(copied: PresentationElement[], current: PresentationElement[], point: { x: number; y: number }, id: () => string) {
+export function pastePresentationObjects(copied: PresentationElement[], current: PresentationElement[], point: { x: number; y: number }, id: () => string, parentId?: string) {
   if (!copied.length || current.length + copied.length > 500) throw new Error("Element limit");
   const ids = new Map(copied.map(e => [e.id, id()]));
+  const existing = new Set(current.map(e => e.id));
   const left = Math.min(...copied.map(e => e.x)), top = Math.min(...copied.map(e => e.y));
   const right = Math.max(...copied.map(e => e.x + e.width)), bottom = Math.max(...copied.map(e => e.y + e.height));
   const shift = { x: point.x - (left + right) / 2, y: point.y - (top + bottom) / 2 };
   const next = copied.map(e => ({ ...structuredClone(e), id: ids.get(e.id)!,
-    parentId: e.parentId ? ids.get(e.parentId) : undefined,
+    parentId: (e.parentId ? ids.get(e.parentId) : undefined) ?? parentId,
+    detailId: e.detailId ? ids.get(e.detailId) ?? (existing.has(e.detailId) ? e.detailId : undefined) : undefined,
     x: e.x + shift.x, y: e.y + shift.y,
     ...(e.type === "shape" && e.content.connection ? { content: { ...e.content, connection: remapConnection(e.content.connection, (id) => ids.get(id), shift) } } : {}),
   } as PresentationElement));
-  return { elements: presentationElementsSchema.parse([...current, ...next]), selectedIds: next.filter(e => !e.parentId).map(e => e.id) };
+  return { elements: presentationElementsSchema.parse([...current, ...next]), selectedIds: next.filter(e => e.parentId === parentId).map(e => e.id) };
 }
 /** Replace group stops with equivalent child actions before removing group identities. */
 export function ungroupSteps(steps: PresentationStep[], elements: PresentationElement[], groups: Set<string>, id: () => string): PresentationStep[] {

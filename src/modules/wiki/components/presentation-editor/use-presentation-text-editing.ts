@@ -48,7 +48,7 @@ export function usePresentationTextEditing() {
   }, []);
   useEffect(() => clearPending, [clearPending]);
   /** The last edit entered by a click into a selected box, and its editor once mounted. */
-  const clickEntry = useRef<{ id: string; at: number; editor?: Editor; selectAll?: boolean } | null>(null);
+  const clickEntry = useRef<{ id: string; editor?: Editor; selectAll?: boolean } | null>(null);
 
   /**
    * Enters edit mode within the current event, so the editor mounts and focuses before the next
@@ -59,7 +59,7 @@ export function usePresentationTextEditing() {
     clearPending();
     editing.current = id;
     pending.current = { id, keys: [], timer: setTimeout(clearPending, READY_TIMEOUT), caret, expected };
-    clickEntry.current = caret && caret !== "end" ? { id, at: Date.now() } : null;
+    clickEntry.current = caret && caret !== "end" ? { id } : null;
     flushSync(() => { setEditingId(id); setDeferredId(caret ? id : null); });
   }, [clearPending]);
 
@@ -143,12 +143,22 @@ export function usePresentationTextEditing() {
    * A double-click whose first click just entered edit mode keeps the double-click meaning
    * the editor always had: everything selected, ready to be typed over.
    */
-  const onEditingDoubleClick = useCallback((id: string) => {
+  const onEditingMouseDown = useCallback((event: MouseEvent) => {
+    // Use the browser's click sequence. Mounting the editor can take longer than
+    // a double-click interval on a busy machine, even for adjacent pointer events.
+    if (event.detail === 1) clickEntry.current = null;
+    if (event.detail !== 2 || event.button !== 0) return;
+    const id = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node")?.dataset.id;
     const entry = clickEntry.current;
-    if (entry?.id !== id || Date.now() - entry.at > 800) return;
+    if (!id || editing.current !== id || entry?.id !== id) return;
+    event.preventDefault();
+    event.stopPropagation();
     entry.selectAll = true;
-    if (entry.editor && !entry.editor.isDestroyed) entry.editor.commands.selectAll();
+    if (entry.editor && !entry.editor.isDestroyed) {
+      entry.editor.commands.selectAll();
+      entry.editor.view.focus();
+    }
   }, []);
 
-  return { editingId, deferredId, onEditingDoubleClick, onPlaced, onCanvasDoubleClick, startEditing, stopEditing, onEditingChange, onEditorReady, captureKey };
+  return { editingId, deferredId, onEditingMouseDown, onPlaced, onCanvasDoubleClick, startEditing, stopEditing, onEditingChange, onEditorReady, captureKey };
 }

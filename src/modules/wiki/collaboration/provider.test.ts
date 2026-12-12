@@ -9,16 +9,18 @@ let server: Y.Doc;
 let account = "alice";
 let loseResponse = false;
 let denied = false;
+let rejectionStatus = 0;
 let hold: (() => void) | undefined;
-const provider = () => { const result = new CollaborationProvider("page", "shared"); providers.push(result); return result; };
+const provider = (kind: "page" | "presentation" = "page") => { const result = new CollaborationProvider(kind, "shared"); providers.push(result); return result; };
 beforeEach(() => {
-  account = "alice"; storage.clear(); server = new Y.Doc(); server.getText("text").insert(0, "Hello"); loseResponse = false; denied = false; hold = undefined;
+  account = "alice"; storage.clear(); server = new Y.Doc(); server.getText("text").insert(0, "Hello"); loseResponse = false; denied = false; rejectionStatus = 0; hold = undefined;
   vi.stubGlobal("localStorage", { get length() { return storage.size; }, key: (index: number) => [...storage.keys()][index] ?? null, getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
   vi.stubGlobal("EventSource", class { addEventListener() {} close() {} });
   vi.stubGlobal("fetch", vi.fn(async (_url: string, options?: RequestInit) => {
     if (denied) return Response.json({}, { status: 403 });
     if (options?.method === "POST") {
       const body = JSON.parse(String(options.body));
+      if (body.update && rejectionStatus) return Response.json({}, { status: rejectionStatus });
       if (body.update) Y.applyUpdate(server, decode(body.update));
       if (hold) await new Promise<void>(resolve => { hold = resolve; });
       if (loseResponse) { loseResponse = false; throw new Error("lost response"); }
@@ -132,4 +134,80 @@ it("does not notify listeners for a heartbeat that changes nothing", async () =>
   client.doc.getText("text").insert(5, "!");
   expect(await client.flush()).toBe(true);
   expect(listener).toHaveBeenCalled(); expect(client.status).toBe("saved");
+});
+
+it.each([400, 413])("keeps a rejected %i draft downloadable without replaying it on reopen", async (status) => {
+  const first = provider("presentation"); await first.start();
+  rejectionStatus = status;
+  first.doc.getText("text").insert(5, " rejected");
+  expect(await first.flush()).toBe(false);
+  expect(first.hasRejectedChanges).toBe(true);
+  first.stop();
+
+  const reopened = provider("presentation"); await reopened.start();
+  expect(reopened.hasPendingChanges).toBe(false);
+  expect(reopened.status).toBe("saved");
+  expect(reopened.doc.getText("text").toString()).toBe("Hello");
+  const [[key, value]] = reopened.rejectedDrafts;
+  const draft = new Y.Doc();
+  Y.applyUpdate(draft, decode(value));
+  expect(draft.getText("text").toString()).toBe("Hello rejected");
+  draft.destroy();
+
+  rejectionStatus = 0;
+  reopened.doc.getText("text").insert(5, " accepted");
+  expect(await reopened.flush()).toBe(true);
+  expect(server.getText("text").toString()).toBe("Hello accepted");
+  expect(storage.size).toBe(1);
+  reopened.discardRejectedDraft(key);
+  expect(storage.size).toBe(0);
+});
+
+it("quarantines a legacy journal rejected on replay and keeps it available after a second reopen", async () => {
+  const legacy = new Y.Doc();
+  Y.applyUpdate(legacy, Y.encodeStateAsUpdate(server));
+  legacy.getText("text").insert(5, " legacy");
+  storage.set("wiki-collaboration:alice:/api/wiki/collaboration/presentation/shared:old", encode(Y.encodeStateAsUpdate(legacy)));
+  legacy.destroy();
+
+  rejectionStatus = 400;
+  const first = provider("presentation"); await first.start();
+  expect(first.hasRejectedChanges).toBe(true);
+  first.stop();
+  const reopened = provider("presentation"); await reopened.start();
+  expect(reopened.status).toBe("saved");
+  expect(reopened.doc.getText("text").toString()).toBe("Hello");
+  expect(reopened.rejectedDrafts.size).toBe(1);
+  expect(storage.size).toBe(1);
+});
+
+it("keeps a recovery storage failure visible until the pending changes are acknowledged", async () => {
+  const client = provider("presentation"); await client.start();
+  const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
+  hold = () => {};
+  client.doc.getText("text").insert(5, " pending");
+  expect(client.hasPendingChanges).toBe(true);
+  expect(client.recoveryAvailable).toBe(false);
+  write.mockRestore();
+  const release = hold!; hold = undefined; release();
+  expect(await client.flush()).toBe(true);
+  expect(client.hasPendingChanges).toBe(false);
+  expect(client.recoveryAvailable).toBe(true);
+});
+
+it("skips a previously journaled edit after local storage refuses to mark it rejected", async () => {
+  const session = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => session.get(key) ?? null, setItem: (key: string, value: string) => session.set(key, value) });
+  const first = provider("presentation"); await first.start();
+  rejectionStatus = 400;
+  first.doc.getText("text").insert(5, " rejected");
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => { throw new Error("Quota exceeded"); });
+  expect(await first.flush()).toBe(false);
+  expect(first.recoveryAvailable).toBe(false);
+  first.stop();
+
+  const reopened = provider("presentation"); await reopened.start();
+  expect(reopened.hasPendingChanges).toBe(false);
+  expect(reopened.doc.getText("text").toString()).toBe("Hello");
+  expect(reopened.rejectedDrafts.size).toBe(1);
 });

@@ -94,6 +94,18 @@ describe("creating and removing detail pages", () => {
     expect(next.find((e) => e.id === "lend")?.detailId).toBeUndefined();
   });
 
+  it("keeps a nested page if a surviving opener links to it", () => {
+    const shared = deck().map((element) => element.id === "start" ? { ...element, detailId: "processPage" } : element);
+    const next = removePresentationDetail(shared, "lend");
+    expect(next.map((element) => element.id)).toEqual(["overview", "start", "lend", "processPage"]);
+    expect(presentationSceneTrail(next, "processPage").map(({ box }) => box.id)).toEqual(["start"]);
+  });
+
+  it.each(["overview", "lend", "lendPage", "process", "processPage"])("preserves the link when %s is locked", (id) => {
+    const locked = deck().map((element) => element.id === id ? { ...element, locked: true } : element);
+    expect(removePresentationDetail(locked, "lend")).toBe(locked);
+  });
+
   it("reads multi-line captions as one phrase", () => {
     expect(presentationElementCaption(box("b", 0, 0, { content: { shape: "rect", fill: "", stroke: "", strokeWidth: 2, opacity: 1, text: " Mitfahr\nbörse " } } as Partial<PresentationElement>))).toBe("Mitfahr börse");
   });

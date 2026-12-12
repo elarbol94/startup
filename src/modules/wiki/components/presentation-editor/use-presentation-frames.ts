@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState, type RefObject } from "react";
 import type { useTranslations } from "next-intl";
 import type { useReactFlow } from "@xyflow/react";
 import { createId } from "@paralleldrive/cuid2";
-import { frameAtPoint, presentationAncestors, presentationCameraBounds, unionBounds, type PresentationCanvasAction, type PresentationElement, type PresentationStep } from "../../lib/presentation";
+import { frameAtPoint, isPresentationElementLocked, PRESENTATION_STEP_LIMIT, presentationAncestors, presentationCameraBounds, presentationDetails, presentationSceneElements, unionBounds, type PresentationCanvasAction, type PresentationElement, type PresentationSceneId, type PresentationStep } from "../../lib/presentation";
 import { selectionRoots } from "../../lib/presentation-interactions";
 import { adoptInsertedElements, appendFrameStops, boundsVisible, clearFramePlacement, isSectionFrame } from "../../lib/presentation-frames";
 import type { PresentationNode } from "../presentation-canvas";
@@ -25,14 +25,29 @@ export function frameInsertionEdit(
   added: PresentationElement[],
   update: (current: PresentationElement[]) => PresentationElement[],
   t: WikiTranslations,
+  destination?: { sceneId: PresentationSceneId; keepParent?: boolean },
 ): Extract<PresentationCanvasAction, { type: "edit" }> {
   const stepIds = added.filter(isSectionFrame).map(() => createId());
   const ids = added.map((element) => element.id);
   const frameName = frameNamer(t);
+  const sceneId = destination?.sceneId;
   return {
     type: "edit", at: Date.now(), separate: true,
-    elements: (current) => { const next = update(current); return next === current ? current : adoptInsertedElements(next, ids, frameName); },
-    steps: (current: PresentationStep[]) => { let index = 0; return appendFrameStops(current, added, () => stepIds[index++]); },
+    elements: (current, path) => {
+      if (current.length + added.length > 500 || path.length + stepIds.length > PRESENTATION_STEP_LIMIT) return current;
+      if (sceneId && (!presentationDetails(current).boxByFrame.has(sceneId) || isPresentationElementLocked(current, sceneId))) return current;
+      const next = update(current);
+      if (next === current || destination?.keepParent) return next;
+      const scope = sceneId === undefined ? undefined : {
+        candidates: new Set([...presentationSceneElements(current, sceneId).map((element) => element.id), ...ids]),
+        fallbackParentId: sceneId ?? undefined,
+      };
+      return adoptInsertedElements(next, ids, frameName, scope);
+    },
+    steps: (current: PresentationStep[], next) => {
+      let index = 0;
+      return appendFrameStops(current, added.filter((frame) => next.some((element) => element.id === frame.id)), () => stepIds[index++]);
+    },
   };
 }
 

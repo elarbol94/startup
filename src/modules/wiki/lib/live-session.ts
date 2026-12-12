@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { withoutPresentationSources } from "./presentation-source";
+import { presentationElementsSchema, presentationSettingsSchema, presentationStepsSchema } from "./presentation-model";
 
 /**
  * Remote follow: viewers on other devices mirror the presenter's current stop by polling
- * a live session. There is no push channel anywhere in this app, so this is a plain
- * short-interval poll — the payload is one integer, so it stays cheap.
+ * a live session. The initial page loads the pinned deck. Subsequent polls carry
+ * only the step, camera bounds and session status.
  *
  * The same-browser presenter-notes window keeps using BroadcastChannel (`./presenter.ts`);
  * the two paths are independent.
@@ -55,6 +57,19 @@ export const liveSessionCodeSchema = z
   .refine((value): value is string => value !== null, { message: "Invalid live session code" });
 
 export const liveStepIndexSchema = z.number().int().min(0).max(10_000);
+export const liveCameraSchema = z.object({ x: z.number().finite(), y: z.number().finite(), width: z.number().finite().positive(), height: z.number().finite().positive() });
+export const liveSnapshotSchema = z.object({
+  title: z.string().max(200), elements: presentationElementsSchema, steps: presentationStepsSchema,
+  background: z.string().max(32), settings: presentationSettingsSchema,
+});
+/** Only presentation content belongs in the shared copy. Strip editing metadata and notes. */
+export function liveAudienceSnapshot(snapshot: z.infer<typeof liveSnapshotSchema>) {
+  const { title, elements, steps, background, settings } = snapshot;
+  return withoutPresentationSources({
+    title, elements, background, settings,
+    steps: steps.map(({ id, elementId, durationMs, action, animationMs }) => ({ id, elementId, durationMs, action, animationMs })),
+  });
+}
 
 export function isLiveSessionStale(heartbeatAt: number, now: number): boolean {
   return now - heartbeatAt > LIVE_SESSION_STALE_MS;
@@ -68,5 +83,6 @@ export function liveSessionFollowPath(code: string): string {
 export const liveSessionPositionSchema = z.object({
   stepIndex: z.number().int().min(0),
   live: z.boolean(),
+  camera: liveCameraSchema.nullable().optional(),
 });
 export type LiveSessionPosition = z.infer<typeof liveSessionPositionSchema>;

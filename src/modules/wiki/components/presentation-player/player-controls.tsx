@@ -1,14 +1,18 @@
 "use client";
 // The presenter's control bar at the bottom of the player. Used by presentation-player.tsx.
-import type { RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, CornerLeftUp, Maximize, Minimize, NotebookText, Pause, Play, Scan, Spotlight, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PresentationLiveControl } from "../presentation-live";
+import type { PresentationRecord } from "../../presentation-queries";
+import type { LiveSessionPosition } from "../../lib/live-session";
 
 export type PresenterTools = {
   presentationId: string;
   stepIndex: number;
+  camera: LiveSessionPosition["camera"];
+  presentation: PresentationRecord;
   stopLive: RefObject<(() => Promise<void>) | null>;
   onOpenPresenterView: () => void;
 };
@@ -41,6 +45,7 @@ export function PlayerControls({ controlsRef, hidden, playing, canPlay, onPlay, 
   onExit: () => void;
 }) {
   const t = useTranslations("wiki");
+  const revealTouch = useRef(false);
   // Mouse users get the name (and key) on hover; screen readers read the same label.
   const label = (text: string, key?: string) => ({ "aria-label": text, title: key ? `${text} (${key})` : text });
   return (
@@ -48,9 +53,15 @@ export function PlayerControls({ controlsRef, hidden, playing, canPlay, onPlay, 
     // only the pill itself is a control, and only the pill may swallow a canvas click.
     <div ref={controlsRef} data-testid="presentation-controls" data-hidden={hidden || undefined} className="pointer-events-none absolute inset-x-0 bottom-0 z-50 flex items-center justify-center gap-2 p-4">
       <div
-        // Hidden only to the eye: a tap on a touchscreen, which no hover announces, still
-        // reaches the button under it instead of falling through to the slide.
         className={`pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border bg-background/90 px-2 py-1 shadow-sm backdrop-blur transition-opacity duration-300 sm:rounded-full ${hidden ? "opacity-0 focus-within:opacity-100" : ""}`}
+        onPointerDownCapture={(event) => { revealTouch.current = hidden && event.pointerType === "touch"; }}
+        onPointerCancel={() => { revealTouch.current = false; }}
+        onClickCapture={(event) => {
+          if (!revealTouch.current) return;
+          revealTouch.current = false;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         onClick={(event) => event.stopPropagation()}
       >
         <Button type="button" variant="ghost" size="icon-sm" {...label(playing ? t("presentations.pause") : t("presentations.play"))} disabled={!canPlay} onClick={onPlay}>
@@ -83,7 +94,7 @@ export function PlayerControls({ controlsRef, hidden, playing, canPlay, onPlay, 
           <Button type="button" variant="ghost" size="icon-sm" {...label(t("presentations.openPresenterView"))} onClick={presenterTools.onOpenPresenterView}>
             <NotebookText className="size-4" />
           </Button>
-          <PresentationLiveControl presentationId={presenterTools.presentationId} stepIndex={presenterTools.stepIndex} stopRef={presenterTools.stopLive} />
+          <PresentationLiveControl presentationId={presenterTools.presentationId} stepIndex={presenterTools.stepIndex} camera={presenterTools.camera} presentation={presenterTools.presentation} stopRef={presenterTools.stopLive} />
         </>}
         <Button type="button" variant="ghost" size="icon-sm" {...label(t("presentations.exitPresent"), "Esc")} onClick={onExit}>
           <X className="size-4" />

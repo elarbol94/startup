@@ -48,9 +48,10 @@ import { usePlayerKeys } from "./presentation-player/use-player-keys";
 import { usePlayerFocus } from "./presentation-player/use-player-focus";
 import { usePlayerLocation } from "./presentation-player/use-player-location";
 import { usePlayerContextMenu } from "./presentation-player/use-player-context-menu";
+import type { LiveSessionPosition } from "../lib/live-session";
 
 /** Set when this player is a remote follower mirroring someone else's live session. */
-type FollowSource = { code: string; hostName: string; hostUserId?: string; stepIndex?: number; live?: boolean };
+type FollowSource = { code: string; hostName: string; hostUserId?: string; stepIndex?: number; camera?: LiveSessionPosition["camera"]; live?: boolean };
 
 // How long a free pan/zoom gesture is left alone before the camera snaps back to the
 // current step's framing. Short enough that the view doesn't stay adrift, long enough
@@ -69,6 +70,8 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
   const t = useTranslations("wiki");
   const router = useRouter();
   const reactFlow = useReactFlow<PresentationNode>();
+  const [camera, setCamera] = useState<LiveSessionPosition["camera"]>(null);
+  const [remoteCamera, setRemoteCamera] = useState<LiveSessionPosition["camera"]>(follow?.camera ?? null);
   const containerRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
   const viewportSized = useStore((state) => state.width > 0 && state.height > 0);
@@ -204,7 +207,11 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
     [clearSnapBack],
   );
   const onGestureEnd = useCallback(
-    (event: MouseEvent | TouchEvent | null) => {
+    (event: MouseEvent | TouchEvent | null, viewport: { x: number; y: number; zoom: number }) => {
+      if (!follow) {
+        const { width, height } = store.getState();
+        if (width > 0 && height > 0 && viewport.zoom > 0) setCamera({ x: -viewport.x / viewport.zoom, y: -viewport.y / viewport.zoom, width: width / viewport.zoom, height: height / viewport.zoom });
+      }
       if (!event) return;
       if (suppressSnapBack.current) {
         suppressSnapBack.current = false;
@@ -212,7 +219,7 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
       }
       scheduleSnapBack();
     },
-    [scheduleSnapBack],
+    [scheduleSnapBack, store, follow],
   );
   // A step change already re-frames the camera (the flyTo effect below); any snap-back
   // still pending from a gesture on the previous step would otherwise fire later and fly
@@ -319,6 +326,10 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
       setPlaying(false);
       heldView.current = false;
       showStop();
+      if (action.kind === "advance" && !freeMode && !canvasView) {
+        move(1);
+        return;
+      }
       if (getFocused(scene) === id) {
         if (details.frameByBox.has(id)) openDetail(id);
         return;
@@ -331,16 +342,22 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
         setPosition(next);
       }
     },
-    [following, isFlipping, stops, scene, sceneElements, index, details, clearSnapBack, getFocused, pushFocus, openDetail, elements, setPosition, showStop],
+    [following, isFlipping, stops, scene, sceneElements, index, details, clearSnapBack, getFocused, pushFocus, openDetail, elements, setPosition, showStop, freeMode, canvasView, move],
   );
 
   // Remote follow (polled live session); the presenter-notes window keeps its own
   // BroadcastChannel path below untouched.
   const applyRemoteStep = useCallback(
-    (stepIndex: number) => { const next = clampStop(stepIndex, stops); if (next !== positionRef.current.index) go({ index: next, returns: [] }); },
+    (remote: LiveSessionPosition) => { const next = clampStop(remote.stepIndex, stops); if (next !== positionRef.current.index) go({ index: next, returns: [] }); setRemoteCamera(remote.camera ?? null); },
     [go, stops],
   );
   const remoteLive = usePresentationFollower(follow?.code ?? null, applyRemoteStep, follow?.live);
+  useEffect(() => {
+    if (!following || !remoteCamera || !viewportSized || isFlipping()) return;
+    const { width, height, minZoom, maxZoom } = store.getState();
+    const viewport = getViewportForBounds(remoteCamera, width, height, minZoom, maxZoom, 0);
+    void reactFlow.setViewport(viewport, { duration: 0 });
+  }, [following, remoteCamera, viewportSized, isFlipping, store, reactFlow, index]);
 
   const channelRef = useRef<BroadcastChannel | null>(null);
 
@@ -616,7 +633,7 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
         fullscreen={fullscreen}
         onFullscreen={() => void toggleFullscreen()}
         presenterTools={presentation.role === "owner" || presentation.role === "edit"
-          ? { presentationId: presentation.id, stepIndex: Math.max(index, 0), stopLive, onOpenPresenterView: openPresenterView } : null}
+          ? { presentationId: presentation.id, presentation, camera, stepIndex: Math.max(index, 0), stopLive, onOpenPresenterView: openPresenterView } : null}
         onExit={() => void exitPresent()}
       />}
     </div>

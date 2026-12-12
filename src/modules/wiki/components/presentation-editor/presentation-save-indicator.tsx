@@ -14,5 +14,6 @@ export function PresentationSaveIndicator({ state }: { state: PresentationSaveSt
     // A refused write leaves the changes unsaved; the Save button next to it retries.
     error: <span className="flex items-center gap-1 text-destructive"><TriangleAlert className="size-3.5" />{t("unsaved")}</span>,
     offline: <span className="flex items-center gap-1 text-amber-700 dark:text-amber-400"><CloudOff className="size-3.5" />{t("offline")}</span>,
+    recoveryUnavailable: <span className="flex max-w-40 items-center gap-1 text-destructive sm:max-w-none"><TriangleAlert className="size-3.5 shrink-0" />{t("recoveryUnavailable")}</span>,
   }[state];
 }

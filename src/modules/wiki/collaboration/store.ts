@@ -11,7 +11,7 @@ import { withDocumentSectionIds } from "../lib/document-sections";
 import { parseDocumentSettings } from "../lib/document-settings";
 import { defaultPresentationSettings, parsePresentationCanvas, parsePresentationSteps, presentationSnapshotSchema, type PresentationSnapshot } from "../lib/presentation";
 import { getAttachment } from "@/lib/files";
-import { decode, encode, documentJSON, presentationJSON, patchPresentation, seedPage, type Kind } from "./codec";
+import { decode, encode, documentJSON, presentationJSON, patchPresentation, reconcilePresentationParents, seedPage, type Kind } from "./codec";
 import { pushToLiveDocument } from "./live-registry";
 
 export type Viewer = { id: string; role?: string | null; name?: string };
@@ -114,7 +114,7 @@ function commit(kind: Kind, id: string, room: Room, doc: Y.Doc, viewer: Viewer) 
       }
     };
     doc.transact(() => visit(doc.getXmlFragment("body")));
-  }
+  } else reconcilePresentationParents(doc);
   const state = Buffer.from(Y.encodeStateAsUpdate(doc));
   if (state.length > 8_000_000) throw new Error("Collaboration state too large");
   if (state.equals(room.state)) return room;

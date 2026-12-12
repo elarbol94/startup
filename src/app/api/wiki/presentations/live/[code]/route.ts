@@ -18,7 +18,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ cod
   const session = getLiveSessionByCode(parsed.data);
   if (!session || !presentationRole(session.presentationId, viewer.user)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(
-    { stepIndex: session.stepIndex, live: session.live },
+    { stepIndex: session.stepIndex, camera: session.camera, live: session.live },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

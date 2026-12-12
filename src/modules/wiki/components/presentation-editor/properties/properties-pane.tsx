@@ -10,7 +10,7 @@ import { ChartColumn, Film, Frame, Image as ImageIcon, LayoutGrid, PaintBucket, 
 import { ColorPicker } from "@/components/ui/color-picker";
 import { cn } from "@/lib/utils";
 import type { useCollaborationContext } from "../../../collaboration/ui";
-import { isPresentationElementLocked, type PresentationElement, type PresentationStep } from "../../../lib/presentation";
+import { attachContainedPresentationElements, isPresentationElementLocked, type PresentationElement, type PresentationStep } from "../../../lib/presentation";
 import type { PresentationAlignment } from "../../../lib/presentation-layout";
 import type { GeometryField } from "../../../lib/presentation-precision";
 import { EffectsEditor } from "../format-pane/effects-tab";
@@ -50,7 +50,7 @@ export function PresentationPropertiesPane(props: {
   onConnect: (fromId: string, toId: string) => void;
   onElements: (update: (elements: PresentationElement[]) => PresentationElement[]) => void;
   onSelect: (id: string) => void;
-  activeStep: PresentationStep | null; onSteps: (update: (steps: PresentationStep[]) => PresentationStep[]) => void;
+  activeStep: PresentationStep | null; stepCount: number; onSteps: (update: (steps: PresentationStep[]) => PresentationStep[]) => void;
   background: string; onBackground: (color: string) => void;
 }) {
   const { elements, selection, disabled, formatting, request, run, updateElement } = props;
@@ -112,14 +112,10 @@ export function PresentationPropertiesPane(props: {
       case "layout": return single && <>
         <LayoutTab elements={elements} selected={single} disabled={disabled} onGeometry={props.onGeometry} onAlign={props.onAlignInFrame} run={run} commands={commands}
           onParent={(parentId) => updateElement(single.id, (element) => ({ ...element, parentId }))}
-          onAttachContents={() => props.onElements((current) => current.map((element) => {
-            if (element.id === single.id || element.parentId || isPresentationElementLocked(current, element.id)) return element;
-            const inside = element.x >= single.x && element.y >= single.y && element.x + element.width <= single.x + single.width && element.y + element.height <= single.y + single.height;
-            return inside ? { ...element, parentId: single.id } : element;
-          }))} />
+          onAttachContents={() => props.onElements((current) => attachContainedPresentationElements(current, single.id))} />
         <ConnectSection source={single} elements={elements} disabled={editLocked} onConnect={props.onConnect} />
       </>;
-      case "animation": return single && <AnimationTab selected={single} activeStep={props.activeStep} disabled={disabled} onSteps={props.onSteps} />;
+      case "animation": return single && <AnimationTab selected={single} activeStep={props.activeStep} disabled={disabled} stepCount={props.stepCount} onSteps={props.onSteps} />;
       case "arrange": return <ArrangeTab count={selection.length} rootCount={props.rootCount} disabled={disabled} arrangeDisabled={props.arrangeDisabled} run={run} commands={commands}
         onArrange={props.onArrange} onConnectPair={() => props.onConnect(selection[0].id, selection[1].id)} />;
       default: return null;

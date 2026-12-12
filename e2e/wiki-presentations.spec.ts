@@ -93,23 +93,18 @@ test("create from a template, edit an element, add a step, then present and chec
   await notesField.blur();
   await expect(page.getByTestId("collaboration-status").getByText("Gespeichert", { exact: true })).toBeVisible({ timeout: 15_000 });
 
-  // 3b. A second element deliberately left off the path, to exercise the click-to-jump
-  // "free look" case once presenting: clicking it must fly the camera there without
-  // touching the step index. Its id is minted client-side, so it is read back off the
-  // node's own data-testid rather than hard-coded.
-  const freeText = "Free element not on the path";
+  // 3b. A second text box inherits the cover frame at the insertion point.
+  // It has no stop of its own. Clicking it should select the enclosing stop.
+  const childText = "Cover element without its own stop";
   await page.getByRole("button", { name: "Text", exact: true }).click();
   await placeAtCenter(page);
   await properties(page);
-  await contentField.fill(freeText);
+  await contentField.fill(childText);
   await contentField.blur();
-  const freeNode = page.locator(".react-flow__node", { hasText: freeText });
-  await expect(freeNode).toBeVisible();
-  const freeElementId = (await freeNode.getAttribute("data-testid"))?.replace("rf__node-", "");
-  expect(freeElementId).toBeTruthy();
-  // "Präsentieren" below is a client-side navigation that unmounts the editor without
-  // flushing the autosave debounce, so this edit must actually be persisted first or
-  // /present (server-rendered from the DB) simply won't have the free element.
+  const childNode = page.locator(".react-flow__node", { hasText: childText });
+  await expect(childNode).toBeVisible();
+  const childElementId = (await childNode.getAttribute("data-testid"))?.replace("rf__node-", "");
+  expect(childElementId).toBeTruthy();
   await expect(page.getByTestId("collaboration-status").getByText("Gespeichert", { exact: true })).toBeVisible({ timeout: 15_000 });
 
   // 4. Enter present mode; the template's 4 stops plus our new one make 5.
@@ -142,16 +137,10 @@ test("create from a template, edit an element, add a step, then present and chec
   await player.locator('[data-testid="rf__node-pitch-ask"]').click({ position: { x: 1, y: 24 } });
   await expect(status).toHaveText("4 / 5");
 
-  // The free element is not a step target, so clicking it only flies the camera there --
-  // the status must stay put.
   await player.getByRole("button", { name: "Übersicht" }).click();
-  await player.locator(`[data-testid="rf__node-${freeElementId}"]`).click();
-  await expect(status).toHaveText("4 / 5");
-
-  // Regression: a free-look click must not leave a gesture snap-back armed behind it, or
-  // the camera flies back to the current step on its own ~900ms later with no further
-  // gesture involved. Give the click's own fly-to time to settle, then confirm the camera
-  // is still exactly where it landed well past that snap-back delay.
+  await player.locator(`[data-testid="rf__node-${childElementId}"]`).click();
+  await expect(status).toHaveText("1 / 5");
+  // The camera should remain focused even after the gesture snap-back delay.
   const viewport = player.locator(".react-flow__viewport");
   await page.waitForTimeout(1_000);
   const transformAfterClick = await viewport.getAttribute("style");

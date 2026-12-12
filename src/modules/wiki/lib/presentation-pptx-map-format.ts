@@ -92,12 +92,13 @@ export function pptxTextBody(element: Text | Shape | undefined, factor: number):
   const body: PresentationTextBody = {};
   if (element.vAlign === "mid") body.anchor = "middle";
   else if (element.vAlign === "down") body.anchor = "bottom";
+  else if (element.type === "shape") body.anchor = "top";
   if (element.wrap === false) body.wrap = false;
   if (element.autoFit?.type === "shape") body.autofit = "resize";
   else if (element.autoFit?.type === "text") body.autofit = "shrink";
   if (element.type === "text" && element.isVertical) body.direction = "vertical";
   const inset = element.textInset;
-  if (inset && !(inset.l === inset.t && inset.t === inset.r && inset.r === inset.b)) {
+  if (inset && (element.type === "shape" || !(inset.l === inset.t && inset.t === inset.r && inset.r === inset.b))) {
     const pt = (value: number) => round(clamp(value * factor, 0, 1000));
     body.insets = { left: pt(inset.l), top: pt(inset.t), right: pt(inset.r), bottom: pt(inset.b) };
   }

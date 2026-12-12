@@ -6,9 +6,10 @@ import {
   PRESENTATION_PAGE_SIZE,
   presentationCameraBounds,
   fitBoundsToPage,
-  stepTarget,
-  presentationCameraStep,
   presentationHiddenIds,
+  presentationSceneElements,
+  presentationStopBounds,
+  presentationStops,
   unionBounds,
   type PresentationElement,
 } from "@/modules/wiki/lib/presentation";
@@ -16,8 +17,8 @@ import { getPresentation } from "@/modules/wiki/presentation-queries";
 import { PrintButton } from "./print-button";
 
 /**
- * The presentation as a PDF: one A4 landscape page per path step, each one the canvas
- * cropped to that step's camera. React Flow is deliberately absent — a print job has no
+ * The presentation as a PDF: one A4 landscape page per path step, or a full view of each
+ * scene when there are no path steps. React Flow is deliberately absent — a print job has no
  * viewport to measure, so every element is placed from its own geometry and the whole
  * page is framed by a single transform.
  */
@@ -43,6 +44,15 @@ export default async function PresentationPrintPage({ params, searchParams }: { 
     ...presentation.elements.filter((element) => element.type === "frame"),
     ...presentation.elements.filter((element) => element.type !== "frame"),
   ];
+  const stops = presentationStops(presentation.elements, presentation.steps);
+  const sheets = stops.flatMap(({ step, stepIndex, sceneId }, stopIndex) => {
+    if (presentation.steps.length && stepIndex === null) return [];
+    const hidden = presentationHiddenIds(presentation.elements, presentation.steps, stepIndex ?? -1);
+    const visible = presentationSceneElements(ordered, sceneId).filter((element) => !hidden.has(element.id));
+    const bounds = (stepIndex === null ? null : presentationStopBounds(presentation.elements, stops, stopIndex))
+      ?? unionBounds(visible.map(presentationCameraBounds));
+    return bounds ? [{ step, visible, bounds }] : [];
+  });
 
   return (
     <main className="bg-white text-black" data-testid="presentation-print">
@@ -52,15 +62,10 @@ export default async function PresentationPrintPage({ params, searchParams }: { 
       `}</style>
       <PrintButton includeNotes={includeNotes} />
 
-      {presentation.steps.length === 0 ? (
+      {sheets.length === 0 ? (
         <p className="p-10 text-sm">{t("presentations.noSteps")}</p>
       ) : (
-        presentation.steps.map((step, index) => {
-          const camera = presentationCameraStep(presentation.steps, index);
-          const target = camera ? stepTarget(camera, presentation.elements) : null;
-          const hidden = presentationHiddenIds(presentation.elements, presentation.steps, index);
-          const bounds = target ? presentationCameraBounds(target) : unionBounds(presentation.elements.map(presentationCameraBounds));
-          if (!bounds) return null;
+        sheets.map(({ step, visible, bounds }, index) => {
           const { scale, offsetX, offsetY } = fitBoundsToPage(bounds);
           return (
             <section
@@ -85,7 +90,7 @@ export default async function PresentationPrintPage({ params, searchParams }: { 
                   transformOrigin: "0 0",
                 }}
               >
-                {ordered.filter((element) => !hidden.has(element.id)).map((element) => (
+                {visible.map((element) => (
                   <ElementView key={element.id} element={element} />
                 ))}
               </div>

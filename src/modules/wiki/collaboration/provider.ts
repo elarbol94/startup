@@ -18,6 +18,10 @@ export interface CollaborationClient {
   user: { id: string; name: string };
   /** Why the last save failed, when the transport can tell (e.g. "tooLarge"). */
   errorReason?: string | null;
+  /** Rejected drafts are available for download without replaying them on open. */
+  readonly rejectedDrafts: ReadonlyMap<string, string>;
+  readonly hasRejectedChanges: boolean;
+  discardRejectedDraft(key: string): void;
   /** When the server last confirmed a successful store, if the transport knows. */
   savedAt?: number | null;
   /** True while this tab holds edits the server has not acknowledged yet (queued or in flight). */
@@ -30,12 +34,31 @@ export interface CollaborationClient {
   stop(): void;
 }
 
+// Prefixed values distinguish drafts held for recovery from legacy raw Yjs journals.
+const pendingPrefix = ":";
+const rejectedPrefix = "!";
+const rejectedSessionKey = (key: string) => `rejected:${key}`;
+
+function markedRejected(key: string, value: string) {
+  if (value.startsWith(rejectedPrefix)) return true;
+  try { return sessionStorage.getItem(rejectedSessionKey(key)) === value; }
+  catch { return false; }
+}
+
+function rawJournal(value: string) {
+  return value.startsWith(pendingPrefix) || value.startsWith(rejectedPrefix) ? value.slice(1) : value;
+}
+
 export class CollaborationProvider implements CollaborationClient {
   readonly doc = new Y.Doc();
   readonly client = clientUUID();
   status: CollaborationStatus = "connecting";
   ready = false;
   recoveryAvailable = true;
+  errorReason: string | null = null;
+  hasRejectedChanges = false;
+  private readonly rejected = new Map<string, string>();
+  get rejectedDrafts(): ReadonlyMap<string, string> { return this.rejected; }
   people: Presence[] = [];
   user = { id: "", name: "" };
   private listeners = new Set<() => void>();
@@ -56,13 +79,14 @@ export class CollaborationProvider implements CollaborationClient {
   private retired: Set<string>;
   private readonly retiredKey: string;
   readonly url: string;
-  constructor(kind: Kind, id: string) {
+  constructor(private readonly kind: Kind, id: string) {
     this.url = `/api/wiki/collaboration/${kind}/${encodeURIComponent(id)}`;
     this.retiredKey = retiredClientsKey(this.url);
     this.retired = new Set(readRetiredClients(this.retiredKey));
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
       this.pending.push(update);
+      if (this.hasRejectedChanges) { this.quarantine(); this.emit(); return; }
       this.journalSoon();
       // Refused transports keep the edit journaled; listeners still learn it is pending.
       if (this.status === "denied" || this.status === "error") { this.emit(); return; }
@@ -93,15 +117,57 @@ export class CollaborationProvider implements CollaborationClient {
   }
   private journal() {
     this.journalDirty = false;
-    if (!this.key || !this.ready) return;
+    if (!this.key || !this.ready || this.hasRejectedChanges) return;
     try {
-      if (this.pending.length) localStorage.setItem(this.key, encode(Y.encodeStateAsUpdate(this.doc)));
+      if (this.pending.length) localStorage.setItem(this.key, (this.kind === "presentation" ? pendingPrefix : "") + encode(Y.encodeStateAsUpdate(this.doc)));
       else {
         localStorage.removeItem(this.key);
         for (const [key, value] of this.recovered) if (localStorage.getItem(key) === value) localStorage.removeItem(key);
         this.recovered.clear();
+        this.setRecoveryAvailable(true);
       }
-    } catch { this.recoveryAvailable = false; this.emit(); }
+    } catch { this.setRecoveryAvailable(false); }
+  }
+  private setRecoveryAvailable(available: boolean) {
+    if (this.recoveryAvailable === available) return;
+    this.recoveryAvailable = available;
+    this.emit();
+  }
+  private quarantine() {
+    const snapshot = encode(Y.encodeStateAsUpdate(this.doc));
+    this.rejected.set(this.key, snapshot);
+    try {
+      // Replacing the journal in place also prevents old drafts from replaying if the
+      // rejection happened while reopening a page with several pending journals.
+      localStorage.setItem(this.key, rejectedPrefix + snapshot);
+      for (const [key, value] of this.recovered) if (key !== this.key && localStorage.getItem(key) === value) localStorage.removeItem(key);
+      this.recovered.clear();
+      this.setRecoveryAvailable(true);
+    } catch {
+      // If the final snapshot is larger than the journal quota, flag the previous
+      // locally saved bytes and keep the full draft available in this tab.
+      for (const [key, value] of [[this.key, null] as const, ...this.recovered]) {
+        try {
+          const stored = localStorage.getItem(key);
+          if (!stored || (value !== null && stored !== value) || markedRejected(key, stored)) continue;
+          try { localStorage.setItem(key, rejectedPrefix + rawJournal(stored)); }
+          // Session storage can remember what must not replay even when the
+          // browser refuses writes to local storage.
+          catch { sessionStorage.setItem(rejectedSessionKey(key), stored); }
+        } catch { /* The full draft is still downloadable in this tab. */ }
+      }
+      this.setRecoveryAvailable(false);
+    }
+  }
+  discardRejectedDraft(key: string) {
+    if (!this.rejected.has(key) || this.hasRejectedChanges) return;
+    try {
+      const stored = localStorage.getItem(key);
+      if (stored && markedRejected(key, stored) && rawJournal(stored) === this.rejected.get(key)) localStorage.removeItem(key);
+    }
+    catch { return; }
+    this.rejected.delete(key);
+    this.emit();
   }
   setPresence(presence: Pick<Presence, "cursor" | "selectedIds">) {
     if (JSON.stringify(presence) === JSON.stringify(this.presence)) return;
@@ -133,10 +199,17 @@ export class CollaborationProvider implements CollaborationClient {
           const serverVector = Y.encodeStateVector(this.doc);
           try {
             for (let index = 0; index < localStorage.length; index++) {
-              const key = localStorage.key(index)!;
-              if (!key.startsWith(prefix)) continue;
+              const key = localStorage.key(index);
+              if (!key?.startsWith(prefix)) continue;
               const recovered = localStorage.getItem(key);
-              if (recovered) { const update = decode(recovered); Y.applyUpdate(this.doc, update, REMOTE); this.recovered.set(key, recovered); }
+              if (!recovered) continue;
+              if (this.kind === "presentation" && markedRejected(key, recovered)) {
+                this.rejected.set(key, rawJournal(recovered));
+                continue;
+              }
+              const update = decode(rawJournal(recovered));
+              Y.applyUpdate(this.doc, update, REMOTE);
+              this.recovered.set(key, recovered);
             }
           } catch { this.recoveryAvailable = false; }
           if (this.recovered.size) this.pending.push(Y.encodeStateAsUpdate(this.doc, serverVector));
@@ -172,7 +245,15 @@ export class CollaborationProvider implements CollaborationClient {
       try {
         if (count) this.setStatus("saving");
         const response = await fetch(this.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client: this.client, update, presence: this.presence }), signal: AbortSignal.timeout(15_000) });
-        if (!response.ok) { this.setStatus(response.status === 401 || response.status === 403 ? "denied" : response.status === 400 || response.status === 413 ? "error" : "reconnecting"); return false; }
+        if (!response.ok) {
+          if (this.kind === "presentation" && count && (response.status === 400 || response.status === 413) && this.status !== "denied") {
+            this.hasRejectedChanges = true;
+            this.errorReason = response.status === 413 ? "tooLarge" : "invalid";
+            this.quarantine();
+          }
+          this.setStatus(response.status === 401 || response.status === 403 ? "denied" : response.status === 400 || response.status === 413 ? "error" : "reconnecting");
+          return false;
+        }
         const data = await response.json();
         Y.applyUpdate(this.doc, decode(data.update), REMOTE);
         this.pending.splice(0, count);

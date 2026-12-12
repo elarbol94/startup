@@ -161,6 +161,10 @@ test("frames from Einfügen and duplicates become stops in one undo step each", 
 
 test("dragging over a frame highlights it and the drop joins or leaves it", async ({ page }) => {
   const id = await seedPresentation(page, false, false, [frame("f", 0, 0, "Rahmen 1"), text("t", 1300, 200)], { steps: [{ id: "s1", elementId: "f" }], waitFor: "t" });
+  // The initial camera frames the first stop. Show both objects before measuring the drag.
+  await page.getByTestId("presentation-editor").getByRole("button", { name: "Übersicht", exact: true }).click();
+  await expect(node(page, "t")).toBeInViewport({ ratio: 1 });
+  await node(page, "t").click({ trial: true });
   const target = page.locator('.react-flow__node[data-id="f"] [data-drop-target="true"]');
   const f = await box(page, "f"), t = await box(page, "t");
   await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2); await page.mouse.down();

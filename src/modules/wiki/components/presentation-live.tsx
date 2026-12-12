@@ -16,10 +16,13 @@ import {
   liveSessionFollowPath,
   liveSessionPositionSchema,
   normalizeLiveSessionCode,
+  liveAudienceSnapshot,
+  type LiveSessionPosition,
 } from "../lib/live-session";
+import type { PresentationRecord } from "../presentation-queries";
 
 /** Background updates and the final stop must remain valid after route navigation. */
-async function liveRequest<T>(presentationId: string, command: { action: "start" | "publish" | "stop"; code?: string; stepIndex?: number }): Promise<T> {
+async function liveRequest<T>(presentationId: string, command: { action: "start" | "publish" | "stop"; code?: string; stepIndex?: number; camera?: LiveSessionPosition["camera"]; snapshot?: Pick<PresentationRecord, "title" | "elements" | "steps" | "background" | "settings"> }): Promise<T> {
   const response = await fetch(`/api/wiki/presentations/${presentationId}/live`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(command), keepalive: command.action === "stop",
@@ -33,7 +36,7 @@ async function liveRequest<T>(presentationId: string, command: { action: "start"
  * `onStep`. Returns whether the session is still running, which is all the caller needs
  * beyond the step itself.
  */
-export function usePresentationFollower(code: string | null, onStep: (stepIndex: number) => void, initialLive = true) {
+export function usePresentationFollower(code: string | null, onStep: (position: LiveSessionPosition) => void, initialLive = true) {
   const [live, setLive] = useState(initialLive);
 
   // The callback is read through a ref, so a caller that rebuilds it does not restart the poll.
@@ -60,7 +63,7 @@ export function usePresentationFollower(code: string | null, onStep: (stepIndex:
         const parsed = liveSessionPositionSchema.safeParse(await response.json());
         if (!parsed.success || cancelled) return;
         setLive(parsed.data.live);
-        onStepRef.current(parsed.data.stepIndex);
+        onStepRef.current(parsed.data);
       } catch {
         // A dropped poll is not an error worth showing: the next tick retries.
       } finally {
@@ -87,10 +90,14 @@ export function usePresentationFollower(code: string | null, onStep: (stepIndex:
 export function PresentationLiveControl({
   presentationId,
   stepIndex,
+  camera,
+  presentation,
   stopRef,
 }: {
   presentationId: string;
   stepIndex: number;
+  camera: LiveSessionPosition["camera"];
+  presentation: PresentationRecord;
   /** Filled with "end the session I am hosting", for the player to await before it navigates. */
   stopRef: RefObject<(() => Promise<void>) | null>;
 }) {
@@ -98,23 +105,29 @@ export function PresentationLiveControl({
   const [code, setCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Kept in a ref so the heartbeat interval below is not torn down on every step change.
+  // Queuing prevents a slower older request from overwriting a newer position.
   const stepRef = useRef(stepIndex);
+  const cameraRef = useRef(camera);
+  const pendingRef = useRef<Promise<void>>(Promise.resolve());
   useEffect(() => {
     stepRef.current = stepIndex;
-  }, [stepIndex]);
+    cameraRef.current = camera;
+  }, [stepIndex, camera]);
 
   useEffect(() => {
     if (!code) return;
     let cancelled = false;
-    const publish = async () => {
-      try {
-        const result = await liveRequest<{ live: boolean }>(presentationId, { action: "publish", code, stepIndex: stepRef.current });
-        // The session was taken over or stopped elsewhere — drop back to not-live.
-        if (!result.live && !cancelled) setCode(null);
-      } catch {
-        // Same as the follower: the next step change or heartbeat retries.
-      }
+    const publish = () => {
+      pendingRef.current = pendingRef.current.then(async () => {
+        if (cancelled) return;
+        try {
+          const result = await liveRequest<{ live: boolean }>(presentationId, { action: "publish", code, stepIndex: stepRef.current, camera: cameraRef.current });
+          // The session was taken over or stopped elsewhere — drop back to not-live.
+          if (!result.live && !cancelled) setCode(null);
+        } catch {
+          // Same as the follower: the next step change or heartbeat retries.
+        }
+      });
     };
     void publish();
     const timer = setInterval(() => void publish(), LIVE_SESSION_HEARTBEAT_MS);
@@ -122,7 +135,7 @@ export function PresentationLiveControl({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [code, presentationId, stepIndex]);
+  }, [code, presentationId, stepIndex, camera]);
 
   // Leaving the player has to end the talk, or the session outlives the tab hosting it:
   // followers keep getting `{live:true}` on a frozen stop until the 45s stale window closes,
@@ -151,7 +164,8 @@ export function PresentationLiveControl({
         await liveRequest(presentationId, { action: "stop", code });
         setCode(null);
       } else {
-        const started = await liveRequest<{ code: string }>(presentationId, { action: "start", stepIndex: stepRef.current });
+        const { title, elements, steps, background, settings } = presentation;
+        const started = await liveRequest<{ code: string }>(presentationId, { action: "start", stepIndex: stepRef.current, camera: cameraRef.current, snapshot: liveAudienceSnapshot({ title, elements, steps, background, settings }) });
         setCode(started.code);
       }
     } catch {
@@ -159,7 +173,7 @@ export function PresentationLiveControl({
     } finally {
       setBusy(false);
     }
-  }, [code, presentationId, t]);
+  }, [code, presentationId, presentation, t]);
 
   const copyLink = useCallback(() => {
     if (!code) return;

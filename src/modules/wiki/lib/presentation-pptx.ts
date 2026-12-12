@@ -49,7 +49,10 @@ async function importWithPptxToJson(files: PptxFiles, parsedOrder: string[]): Pr
     const background = slide.fill?.type === "color" ? pptxColor(slide.fill.value) : slide.fill ? (warn("fillSimplified"), undefined) : undefined;
     if (!ctx.add({ id: frameId, type: "frame", x, y, width: FRAME_WIDTH, height, rotation: 0, background: background || "#ffffff", content: { label: pptxSlideTitle(files, path) || String(slideNumber), shape: "rect", color: "#6366f1" } })) throw new Error("Presentation exceeds 500 objects");
     steps.push({ id: id(), elementId: frameId, notes: pptxHtmlToText(slide.note ?? "").slice(0, 5000) });
-    if (slide.transition || /<p:timing\b/.test(checkedXmlText(files, path))) warn("animations");
+    const slideXml = checkedXmlText(files, path);
+    if (slide.transition || /<p:timing\b/.test(slideXml)) warn("animations");
+    // The full parser exposes distributed and justified paragraphs as the same HTML alignment.
+    if (/<[\w.-]+:(?:pPr|defPPr|lvl[1-9]pPr)\b[^>]*\balgn\s*=\s*(["'])dist\1/.test(slideXml)) warn("paragraphAlignment");
     const ordered = [...slide.layoutElements, ...[...slide.elements].sort((a, b) => a.order - b.order)];
     for (const element of ordered) addPptxElement(element, ctx, frameId, { x, y });
   });

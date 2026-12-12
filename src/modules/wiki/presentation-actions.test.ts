@@ -180,6 +180,33 @@ describe("presentation studio access and collaboration", () => {
     expect(html).toContain('font-weight:700'); expect(html).toMatch(/>•<\/span>/);
     expect(html).not.toContain('<path'); expect(html).toContain('Negative');
   });
+
+  it("includes clickable detail stops in delivery even when they are absent from the tour", async () => {
+    const { id } = await createPresentation({ title: "Off-path details" });
+    const source = getPresentation(id, { id: "author" })!;
+    const frame = { type: "frame" as const, x: 0, width: 960, height: 540, rotation: 0, content: { label: "", shape: "rect" as const, color: "" } };
+    source.elements = [
+      { ...frame, id: "overview", y: 0 },
+      { ...frame, id: "opener", y: 10, parentId: "overview", detailId: "detail" },
+      { ...frame, id: "detail", y: 100_000, detailId: "nested" },
+      { ...frame, id: "nested", y: 110_000 },
+    ];
+    source.steps = [{ id: "overview-step", elementId: "overview" }, { id: "detail-step", elementId: "detail" }];
+    const delivery = () => {
+      const html = renderPresentationHtml(source, () => "", { previous: "Previous", next: "Next", overview: "Overview", play: "Play", pause: "Pause", fullscreen: "Fullscreen", noSteps: "Empty" }, "en");
+      return JSON.parse(/<script id="presentation-data" type="application\/json">(.*?)<\/script>/.exec(html)![1]);
+    };
+    const payload = delivery();
+    expect(payload.tour).toEqual([0]);
+    expect(payload.states.map((state: { scene: string }) => state.scene)).toEqual(["", "detail", "nested"]);
+    expect(payload.targets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "opener", stop: -1, detail: 1 }),
+      expect.objectContaining({ id: "detail", stop: 1, detail: 2 }),
+    ]));
+    source.steps = [];
+    source.elements.push({ ...frame, id: "another", x: 2000, y: 0 });
+    expect(delivery().states[0].bounds).toEqual({ x: 0, y: 0, width: 2960, height: 550 });
+  });
 });
 
 

@@ -112,7 +112,7 @@ test("rotation magnetically stops on vertical without requiring exact pointer pl
 test("font and sentence edits grow text boxes, preserve formatting, and sync their geometry", async ({ page, context }) => {
   const id = await seed(page); const other = await context.newPage(); await other.goto(`/wiki/presentations/${id}`); await expect(node(other, "a")).toBeVisible();
   await node(page, "a").click(); await openPane(page, "Eigenschaften");
-  await page.getByRole("spinbutton", { name: "Schriftgröße", exact: true }).fill("128"); await page.keyboard.press("Tab");
+  await page.getByTestId("properties-typography").getByRole("spinbutton", { name: "Schriftgröße", exact: true }).fill("128"); await page.keyboard.press("Tab");
   // Like PowerPoint, a larger font keeps the chosen box width and grows the box downwards.
   const element = async () => (await snapshot(page, id)).elements.find((e: { id: string }) => e.id === "a");
   await expect.poll(async () => (await element()).height).toBeGreaterThan(140);

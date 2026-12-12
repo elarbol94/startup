@@ -2,7 +2,8 @@
 // them) and the slide elements one section turns into. Pure, so the server reads outlines and
 // the editor lays them out with the same types.
 import type { TiptapNode } from "./tiptap";
-import type { PresentationElement } from "./presentation-model";
+import { presentationCameraBounds } from "./presentation-geometry";
+import { PRESENTATION_ELEMENT_SIZE, type PresentationElement } from "./presentation-model";
 
 /** One heading of a wiki document and the text up to the next heading of any level. */
 export type WikiOutlineSection = { id: string; title: string; level: number; lines: string[] };
@@ -50,19 +51,36 @@ export function tiptapOutline(doc: TiptapNode): WikiOutlineSection[] {
  * A section as slide content inside `frame`: its heading as the title and its lines as a
  * bulleted text box below. The text boxes join the frame like anything placed in it.
  */
-export function wikiSectionElements(section: WikiOutlineSection, frame: PresentationElement, createId: () => string): PresentationElement[] {
-  const margin = Math.round(frame.width * 0.06);
+export function wikiSectionElements(section: WikiOutlineSection, frame: PresentationElement, createId: () => string, existing: PresentationElement[] = []): PresentationElement[] {
+  // Size each block independently of any height added by earlier imports.
+  const blockHeight = Math.min(frame.height, Math.round(frame.width * 9 / 16));
+  const margin = Math.min(Math.floor((frame.width - PRESENTATION_ELEMENT_SIZE.min) / 2), Math.round(frame.width * 0.06));
+  const bottom = existing.reduce((edge, element) => {
+    if (element.id === frame.id) return edge;
+    const bounds = presentationCameraBounds(element);
+    return Math.max(edge, bounds.y + bounds.height);
+  }, frame.y);
+  const start = bottom + Math.max(margin, 8);
   const width = frame.width - margin * 2;
-  const titleHeight = Math.round(frame.height * 0.16);
+  const titleHeight = Math.max(PRESENTATION_ELEMENT_SIZE.min, Math.round(blockHeight * 0.16));
   const elements: PresentationElement[] = [];
-  if (section.title) elements.push({ id: createId(), type: "text", parentId: frame.id, x: frame.x + margin, y: frame.y + margin, width, height: titleHeight, rotation: 0,
+  if (section.title) elements.push({ id: createId(), type: "text", parentId: frame.id, x: frame.x + margin, y: start, width, height: titleHeight, rotation: 0,
     content: { text: section.title, fontSize: 44, bold: true, color: "", align: "left" } });
   const body = section.lines.join("\n");
   if (body) {
-    const top = frame.y + margin + (section.title ? titleHeight + margin / 2 : 0);
-    elements.push({ id: createId(), type: "text", parentId: frame.id, x: frame.x + margin, y: top, width, height: Math.max(40, frame.y + frame.height - margin - top), rotation: 0,
+    const top = start + (section.title ? titleHeight + margin / 2 : 0);
+    elements.push({ id: createId(), type: "text", parentId: frame.id, x: frame.x + margin, y: top, width, height: Math.max(40, start + blockHeight - 2 * margin - top), rotation: 0,
       content: { text: body.slice(0, 5000), fontSize: 24, bold: false, color: "", align: "left", list: section.lines.length > 1 ? "bullet" : "none",
         autoFit: { minFontSize: 12, maxFontSize: 24 } } });
   }
   return elements;
+}
+
+/** Grow the detail frame in the same edit as its new children, or decline the whole import. */
+export function wikiSectionLayout(section: WikiOutlineSection, frame: PresentationElement, scene: PresentationElement[], createId: () => string) {
+  const added = wikiSectionElements(section, frame, createId, scene);
+  const margin = Math.round(frame.width * 0.06);
+  const height = Math.max(frame.height, ...added.map(box => box.y + box.height + margin - frame.y));
+  if (height > PRESENTATION_ELEMENT_SIZE.max) return null;
+  return { added, height };
 }

@@ -80,6 +80,7 @@ function SharedPresenterView({ presentation: initial, sessionId }: { presentatio
   const overrun = targetMinutes !== null && elapsedMs > targetMinutes * 60_000;
   const [running, setRunning] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [notesSavedFor, setNotesSavedFor] = useState<string | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
@@ -155,6 +156,7 @@ function SharedPresenterView({ presentation: initial, sessionId }: { presentatio
   const editable = hydrated && notesStored && collaboration.status !== "denied" && collaboration.status !== "error";
   const updateNotes = (notes: string) => {
     if (!currentStep || !editable) return;
+    setNotesSavedFor(null);
     const before = presentationJSON(collaboration.doc);
     patchPresentation(collaboration.doc, before, { ...before, steps: before.steps.map(step => step.id === currentStep.id ? { ...step, notes } : step) });
   };
@@ -163,7 +165,7 @@ function SharedPresenterView({ presentation: initial, sessionId }: { presentatio
     setSaving(true);
     try {
       if (!await collaboration.flush()) throw new Error("Save failed");
-      toast.success(studio("notesSaved"));
+      setNotesSavedFor(currentStep.id);
     } catch { toast.error(studio("operationFailed")); } finally { setSaving(false); }
   };
   useEffect(() => {
@@ -221,7 +223,7 @@ function SharedPresenterView({ presentation: initial, sessionId }: { presentatio
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
               event.preventDefault(); if (event.shiftKey) undo.current?.redo(); else undo.current?.undo();
             }
-          }} />{!notesStored && <p className="mt-2 text-sm text-muted-foreground">{t("presentations.detailNotesUnavailable")}</p>}<Button type="button" className="mt-2" size="sm" disabled={!editable || saving} onClick={() => void saveNotes()}>{studio("saveNotes")}</Button></>}
+          }} />{!notesStored && <p className="mt-2 text-sm text-muted-foreground">{t("presentations.detailNotesUnavailable")}</p>}<div className="mt-2 flex items-center gap-3"><Button type="button" size="sm" disabled={!editable || saving} onClick={() => void saveNotes()}>{studio("saveNotes")}</Button>{notesSavedFor === currentStep.id && <span role="status" className="text-sm text-muted-foreground">{studio("notesSaved")}</span>}</div></>}
         </section>
 
         {nextStep && <section className="shrink-0 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">

@@ -63,7 +63,17 @@ reloading restores that section and frames its content after the canvas is
 ready. Leaving the section clears the URL value. Missing/deleted sections fall
 back to the overview. A fresh overview opens on its first camera stop (or first
 frame), so a distant unlinked frame cannot make the initial view appear empty.
-The Overview control still fits every element in the current scene.
+If there is no stop or frame, the initial view fits all objects. Placing the first
+frame on an empty canvas preserves the current zoom. The Overview control fits
+every element in the current scene.
+
+Copies of an opener share its detail page. Removing one link keeps pages that
+other objects can still open. Removing the last link asks for confirmation before
+deleting the unreachable content. Locked content cannot be removed this way.
+Pasting or connecting objects on a detail page keeps the result on that page.
+**Fill from wiki** appends each new section below existing objects and extends
+the frame in the same undoable edit. Imports that exceed the object or frame
+size limit leave the page unchanged.
 
 ## Editing and recovery
 
@@ -77,9 +87,12 @@ The Overview control still fits every element in the current scene.
   Save/Ctrl+S also commits any remaining focused property field.
 - Export, Present and editor navigation wait for pending writes. Saved means the
   server acknowledged a durable commit. Reconnect recovery is isolated per account,
-  item and tab; local changes remain available during an outage.
+  item and tab. If storage is unavailable, keep the editor open until the server
+  confirms the save. A rejected draft can be downloaded as JSON before reopening
+  the saved version.
 - Undo/redo only undoes the current editor's work. Restore publishes a shared
-  change and preserves the previous state in history.
+  change and preserves the previous state in history. When deleted objects get
+  new IDs, the restored detail links, parents, connectors and steps follow them.
 - See [live-collaboration.md](live-collaboration.md) for persistence, compatibility,
   API details and dedicated three-user browser tests.
 - At most 500 elements and 500 stops are supported. Geometry remains within the
@@ -316,8 +329,13 @@ download.
   them, so two players of the same presentation do not steer each other.
 - Presenter view includes visual current/next previews, per-step editable notes
   with conflict checks and revision recovery, and pause/resume/reset timer controls.
-- Live followers start at the host's current stop. Their keyboard and camera
-  gestures do not override the host, and speaker notes are not sent to them.
+- Live followers see the host's loaded deck for the duration of the session, even
+  if an editor changes or removes a stop. The host's camera is shared in path and
+  Free mode, including Overview and completed pan or zoom gestures. Different screen
+  proportions can expose extra canvas around the shared view. Followers require
+  presentation access; their keyboard and camera gestures do not override the host,
+  and speaker notes are not sent to them. To present later edits, reopen the player
+  and start a new live session.
   Host updates and stop requests use the fixed `/api/wiki/presentations/[id]/live`
   endpoint so navigating away cannot send them to an unrelated route.
 - Reduced-motion preferences disable camera flights and entrance fades.
@@ -541,7 +559,11 @@ remain excluded. Editing content and saved camera stops are unchanged.
 
 ### Presentation start modes and pointer navigation
 
-The arrow beside Present offers **Focus on first path** and **Free mode** for one
+A populated deck without path stops opens in **Free mode** from the editor or
+library. PDF export fits its overview and gives each detail page its own sheet.
+With a path, PDF export uses the same bounds as playback for reveals.
+
+The arrow beside Present on a deck with stops offers **Focus on first path** and **Free mode** for one
 launch. Playback settings also store the default start mode for that presentation;
 older decks keep focusing their first stop. From-current-stop links remain explicit.
 

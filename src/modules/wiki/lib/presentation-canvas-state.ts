@@ -46,8 +46,8 @@ export type PresentationCanvasAction =
     type: "edit";
     at: number;
     separate?: boolean;
-    elements?: (current: PresentationElement[]) => PresentationElement[];
-    steps?: (current: PresentationStep[]) => PresentationStep[];
+    elements?: (current: PresentationElement[], steps: PresentationStep[]) => PresentationElement[];
+    steps?: (current: PresentationStep[], elements: PresentationElement[]) => PresentationStep[];
   }
   | {
     type: "geometry"; at: number; changes: PresentationGeometryChange[]; tolerance: number; gesture: boolean;
@@ -154,14 +154,11 @@ export function presentationCanvasReducer(
     }
     case "reset":
       return initialPresentationCanvasState(action.snapshot.elements, action.snapshot.steps, action.snapshot.background, action.snapshot.settings, action.snapshot.title);
-    case "edit":
-      return commitCanvas(
-        state,
-        action.elements ? action.elements(state.elements) : state.elements,
-        action.steps ? action.steps(state.steps) : state.steps,
-        action.at,
-        action.separate,
-      );
+    case "edit": {
+      const elements = action.elements ? action.elements(state.elements, state.steps) : state.elements;
+      const steps = action.steps ? action.steps(state.steps, elements) : state.steps;
+      return commitCanvas(state, elements, steps, action.at, action.separate);
+    }
     case "geometry": {
       const result = applyGeometryChanges(state.elements, action.changes, action.tolerance, state.guides, undefined, action.snap);
       const elements = action.membership ? assignFrameMembership(result.elements, action.membership) : result.elements;

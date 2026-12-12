@@ -7,14 +7,15 @@ import { createId } from "@paralleldrive/cuid2";
 import { toast } from "sonner";
 import { copyPresentationFormat, pastePresentationFormat, type PresentationFormat } from "../../lib/presentation-format";
 import { mutableSelection, selectionRoots } from "../../lib/presentation-interactions";
-import { duplicatePresentationTree, isPresentationElementLocked, presentationDescendants, reorderElement, smartDuplicateOffset, type PresentationCanvasAction, type PresentationElement } from "../../lib/presentation";
-import { presentationRemovalSet, removePresentationElements } from "../../lib/presentation-frames";
+import { duplicatePresentationTree, isPresentationElementLocked, PRESENTATION_STEP_LIMIT, presentationDescendants, reorderElement, smartDuplicateOffset, type PresentationCanvasAction, type PresentationElement } from "../../lib/presentation";
+import { isSectionFrame, presentationRemovalSet, removePresentationElements } from "../../lib/presentation-frames";
 import { frameInsertionEdit } from "./use-presentation-frames";
 
 export function usePresentationSelectionEdits({
-  elements, dispatch, disabled, t, commitElements, selection, formatClipboard, setFormatClipboard, setSelectedIds,
+  elements, stepCount, dispatch, disabled, t, commitElements, selection, formatClipboard, setFormatClipboard, setSelectedIds,
 }: {
   elements: PresentationElement[];
+  stepCount: number;
   dispatch: (action: PresentationCanvasAction) => void;
   disabled: boolean;
   t: ReturnType<typeof useTranslations<"wiki">>;
@@ -55,16 +56,18 @@ export function usePresentationSelectionEdits({
       const roots = new Set(rootIds);
       const included = presentationDescendants(elements, roots);
       if (elements.length + included.size > 500) { toast.error(t("presentations.elementLimit")); return; }
+      const source = elements.filter((element) => included.has(element.id));
+      if (stepCount + source.filter(isSectionFrame).length > PRESENTATION_STEP_LIMIT) { toast.error(t("presentations.stepLimit")); return; }
       const offset = smartDuplicateOffset(elements, rootIds, lastDuplicate.current);
       // Ids are minted here rather than inside the update, which has to stay pure.
       const copies = new Map([...included].map((id) => [id, createId()]));
-      const added = elements.filter((element) => included.has(element.id)).map((element) => ({ ...element, id: copies.get(element.id)! }));
+      const added = source.map((element) => ({ ...element, id: copies.get(element.id)! }));
       dispatch(frameInsertionEdit(added, current => duplicatePresentationTree(current, roots, copies, offset), t));
       const copyIds = rootIds.map((id) => copies.get(id)!);
       lastDuplicate.current = { sources: rootIds, copies: copyIds };
       setSelectedIds(copyIds);
     },
-    [disabled, dispatch, elements, t, setSelectedIds],
+    [disabled, dispatch, elements, stepCount, t, setSelectedIds],
   );
 
   const reorderSelected = useCallback(

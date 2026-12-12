@@ -1,10 +1,10 @@
 import "server-only";
 
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { user, wikiPresentationLiveSessions, wikiPresentationRevisions, wikiPresentations } from "@/db/schema";
 import { withoutPresentationSources } from "./lib/presentation-source";
-import { isLiveSessionStale } from "./lib/live-session";
+import { isLiveSessionStale, liveCameraSchema, liveSnapshotSchema } from "./lib/live-session";
 import { presentationRole, presentationAccessSettings, requirePresentationAccess } from "./presentation-access";
 import {
   normalizeSteps,
@@ -94,12 +94,15 @@ export type PresentationRevisionItem = ReturnType<typeof listPresentationRevisio
  * heartbeating. Stale rows are left in place: the next start for that presentation
  * overwrites the row anyway.
  */
-export function getLiveSessionByCode(code: string) {
+export function getLiveSessionByCode(code: string, { includeSnapshot = false } = {}) {
   const row = db
     .select({
       presentationId: wikiPresentationLiveSessions.presentationId,
       code: wikiPresentationLiveSessions.code,
       stepIndex: wikiPresentationLiveSessions.stepIndex,
+      // Only a joining viewer needs the deck. Polls fetch just the current position.
+      snapshotJson: includeSnapshot ? wikiPresentationLiveSessions.snapshotJson : sql<null>`null`,
+      cameraJson: wikiPresentationLiveSessions.cameraJson,
       heartbeatAt: wikiPresentationLiveSessions.heartbeatAt,
       hostName: user.name,
       hostUserId: wikiPresentationLiveSessions.hostUserId,
@@ -109,10 +112,15 @@ export function getLiveSessionByCode(code: string) {
     .where(eq(wikiPresentationLiveSessions.code, code))
     .get();
   if (!row) return null;
+  const parse = <T>(json: string | null, schema: { safeParse: (input: unknown) => { success: true; data: T } | { success: false } }): T | null => {
+    try { const result = schema.safeParse(json ? JSON.parse(json) : null); return result.success ? result.data : null; } catch { return null; }
+  };
   return {
     presentationId: row.presentationId,
     code: row.code,
     stepIndex: row.stepIndex,
+    snapshot: row.snapshotJson ? parse(row.snapshotJson, liveSnapshotSchema) : null,
+    camera: parse(row.cameraJson, liveCameraSchema),
     hostName: row.hostName ?? "",
     hostUserId: row.hostUserId,
     live: !isLiveSessionStale(row.heartbeatAt.getTime(), Date.now()),

@@ -1,12 +1,17 @@
 // Direct OOXML reader kept as the fallback for minimal or non-standard packages (for
 // example hand-written archives without [Content_Types].xml) that the full parser rejects.
 import type { Element as XmlElement } from "@xmldom/xmldom";
-import type { PresentationElement, PresentationSnapshot, PresentationTextElement } from "./presentation";
+import type { PresentationElement, PresentationShapeElement, PresentationSnapshot, PresentationTextElement } from "./presentation";
+import type { PresentationParagraph } from "./presentation-format-model";
+import { presetShapeNameList } from "./preset-shapes/preset-shape-names";
 import { srcRectToImageCrop } from "./presentation-pptx-image";
 import { pptxImageMime, pptxSlidePaths, pptxSlideTitle, readPptxRelations, readPptxXml, resolvePptxPath, xmlChildren as direct, xmlNodes as nodes, type PptxFiles, type PptxImportMedia, type PptxImportWarning } from "./presentation-pptx-archive";
 
 const attr = (element: XmlElement | undefined, key: string, fallback = 0) => Number(element?.getAttribute(key) ?? fallback) || fallback;
 const hex = (element?: XmlElement) => { const value = element && nodes(element, "srgbClr")[0]?.getAttribute("val"); return value && /^[a-f\d]{6}$/i.test(value) ? `#${value}` : ""; };
+const alignments = new Map<string, NonNullable<PresentationParagraph["align"]>>([
+  ["l", "left"], ["ctr", "center"], ["r", "right"], ["just", "justify"], ["dist", "distributed"],
+]);
 
 export function importLegacyPptx(files: PptxFiles) {
   const { paths, cx, cy } = pptxSlidePaths(files);
@@ -54,27 +59,45 @@ export function importLegacyPptx(files: PptxFiles) {
           if (crop?.zoom === 5) warn("formatting");
           elements.push({ id: elementId, parentId, type: "image", ...box, content: { attachmentId: item.key, alt: nodes(node, "cNvPr")[0]?.getAttribute("descr")?.slice(0, 500) || "", ...crop } }); continue;
         }
+        const preset = properties && nodes(properties, "prstGeom")[0]?.getAttribute("prst");
+        const line = properties && direct(properties, "ln")[0];
+        const shape: PresentationShapeElement["content"] = {
+          shape: preset === "ellipse" ? "ellipse" : preset === "roundRect" ? "roundedRect" : node.localName === "cxnSp" || preset === "line" ? "line" : "rect",
+          fill: hex(properties && direct(properties, "solidFill")[0]), stroke: hex(line), strokeWidth: Math.min(200, attr(line, "w", 19050) * factor), opacity: 1,
+        };
+        const presetNames: readonly string[] = presetShapeNameList;
+        if (preset && shape.shape !== "line" && presetNames.includes(preset)) shape.preset = preset as PresentationShapeElement["content"]["preset"];
         const paragraphs = nodes(node, "txBody")[0];
         if (paragraphs && nodes(paragraphs, "t").length) {
-          if (properties && (direct(properties, "solidFill").length || direct(properties, "ln").length || nodes(properties, "custGeom").length)) warn("formatting");
           const runs: NonNullable<PresentationTextElement["content"]["runs"]> = [];
-          nodes(paragraphs, "p").forEach((paragraph, index) => {
+          const formats = nodes(paragraphs, "p").map((paragraph, index): PresentationParagraph => {
             if (index) runs.push({ text: "\n" });
             for (const text of nodes(paragraph, "t")) {
               const props = text.parentNode?.nodeType === 1 ? nodes(text.parentNode as XmlElement, "rPr")[0] : undefined;
               runs.push({ text: text.textContent ?? "", bold: props?.getAttribute("b") === "1", italic: props?.getAttribute("i") === "1", underline: props?.getAttribute("u") === "sng", color: hex(props) || undefined });
             }
+            return { align: alignments.get(direct(paragraph, "pPr")[0]?.getAttribute("algn") ?? "") ?? "left" };
           });
           const text = runs.map((run) => run.text).join("");
           if (text.length > 5000 || runs.length > 200) throw new Error("Text exceeds presentation limits");
-          const firstProps = nodes(paragraphs, "rPr")[0], pProps = nodes(paragraphs, "pPr")[0];
-          const align = pProps?.getAttribute("algn");
-          elements.push({ id: elementId, parentId, type: "text", ...box, content: { text, runs, fontSize: Math.round(Math.max(8, Math.min(400, attr(firstProps, "sz", 2400) / 100 * 4 / 3))), bold: false, color: hex(firstProps) || "#172033", align: align === "ctr" ? "center" : align === "r" ? "right" : "left", font: "sans" } });
+          const firstProps = nodes(paragraphs, "rPr")[0];
+          const firstAlign = formats[0]?.align;
+          const align = firstAlign === "right" || firstAlign === "center" ? firstAlign : "left";
+          const overrides = formats.map((format) => format.align === align ? {} : format);
+          const content: PresentationTextElement["content"] = { text, runs, fontSize: Math.round(Math.max(8, Math.min(400, attr(firstProps, "sz", 2400) / 100 * 4 / 3))), bold: false, color: hex(firstProps) || "#172033", align, font: "sans" };
+          if (overrides.some((format) => format.align)) content.paragraphs = overrides;
+          const textBox = nodes(node, "cNvSpPr")[0]?.getAttribute("txBox");
+          const standalone = textBox === "1" || textBox === "true" || nodes(node, "ph").length > 0;
+          if (!standalone && shape.preset) {
+            const anchor = direct(paragraphs, "bodyPr")[0]?.getAttribute("anchor");
+            elements.push({ id: elementId, parentId, type: "shape", ...box, content: { ...shape, ...content, body: { anchor: anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top" } } });
+          } else {
+            if (!standalone || shape.fill || shape.stroke) warn("formatting");
+            elements.push({ id: elementId, parentId, type: "text", ...box, ...(shape.fill ? { background: shape.fill } : {}), content });
+          }
         } else {
-          const preset = properties && nodes(properties, "prstGeom")[0]?.getAttribute("prst");
-          if (preset && !["rect", "roundRect", "ellipse", "line", "rightArrow"].includes(preset)) warn("unsupported");
-          const line = properties && direct(properties, "ln")[0];
-          elements.push({ id: elementId, parentId, type: "shape", ...box, content: { shape: preset === "ellipse" ? "ellipse" : preset === "rightArrow" ? "arrow" : node.localName === "cxnSp" || preset === "line" ? "line" : "rect", fill: hex(properties && direct(properties, "solidFill")[0]), stroke: hex(line), strokeWidth: Math.min(200, attr(line, "w", 19050) * factor), opacity: 1 } });
+          if (preset && !shape.preset && shape.shape !== "line") warn("unsupported");
+          elements.push({ id: elementId, parentId, type: "shape", ...box, content: shape });
         }
       }
     };

@@ -41,6 +41,15 @@ describe("selection and clipboard", () => {
     const alone = pastePresentationObjects([connector], [], { x: 0, y: 0 }, () => "single");
     expect(alone.elements[0].content).not.toHaveProperty("connection", expect.anything());
   });
+  it("parents every pasted root to the destination while retaining copied hierarchy and links", () => {
+    const destination = { ...frame, id: "detail" };
+    const connector = { ...shape, content: { ...shape.content, connection: { fromId: "frame", toId: "text" } } } as PresentationElement;
+    let count = 0;
+    const { elements, selectedIds } = pastePresentationObjects([frame, text, connector], [destination], { x: 0, y: 0 }, () => `n${count++}`, "detail");
+    expect(elements.slice(1).map((element) => element.parentId)).toEqual(["detail", "n0", "detail"]);
+    expect(elements[3].content).toMatchObject({ connection: { fromId: "n0", toId: "n1" } });
+    expect(selectedIds).toEqual(["n0", "n2"]);
+  });
   it("rejects oversized, malformed, duplicate, and cyclic clipboard payloads", () => {
     expect(() => parsePresentationClipboard("x".repeat(5_000_001))).toThrow();
     expect(() => parsePresentationClipboard('{"kind":"wrong"}')).toThrow();

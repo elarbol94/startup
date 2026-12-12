@@ -108,6 +108,35 @@ export function patchPresentation(doc: Y.Doc, before: PresentationSnapshot, afte
     patchMap(doc.getMap("settings"), { background: before.background, settings: before.settings, title: before.title }, { background: after.background, settings: after.settings, title: after.title });
   }, LOCAL);
 }
+
+/** A concurrent insertion into a deleted frame follows the same membership rule as a local deletion. */
+export function reconcilePresentationParents(doc: Y.Doc) {
+  const removed = doc.getMap<boolean>("elements-deleted");
+  if (!removed.size) return;
+  const elements = doc.getMap<Y.Map<unknown>>("elements");
+  const changes = new Map<Y.Map<unknown>, string | undefined>();
+  for (const [id, element] of elements) {
+    let parentId = element.get("parentId");
+    if (removed.has(id) || typeof parentId !== "string" || !removed.has(parentId)) continue;
+    const seen = new Set([id]);
+    let survivor: string | undefined;
+    while (typeof parentId === "string") {
+      const parent = elements.get(parentId);
+      if (seen.has(parentId) || parent?.get("type") !== "frame") { survivor = undefined; break; }
+      seen.add(parentId);
+      if (!removed.has(parentId)) survivor ??= parentId;
+      parentId = parent.get("parentId");
+    }
+    changes.set(element, survivor);
+  }
+  doc.transact(() => {
+    for (const [element, parent] of changes) {
+      if (parent) element.set("parentId", parent);
+      else element.delete("parentId");
+    }
+  });
+}
+
 export function presentationJSON(doc: Y.Doc): PresentationSnapshot {
   const elements = (collection(doc, "elements") as PresentationSnapshot["elements"]).map(element => {
     if (element.type !== "text" && element.type !== "shape") return element;

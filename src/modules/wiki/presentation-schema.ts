@@ -97,8 +97,7 @@ export const wikiPresentationEditLeases = sqliteTable(
  * Keyed by presentation like the edit lease above — one live session per presentation —
  * with the short join code as the lookup a viewer types in.
  *
- * Only `stepIndex` is stored: every follower runs the same player over the same path, so
- * the step is the camera. Nothing here needs the viewport itself.
+ * The audience snapshot is pinned for the lifetime of the talk, independent of edits.
  */
 export const wikiPresentationLiveSessions = sqliteTable(
   "wiki_presentation_live_sessions",
@@ -107,6 +106,8 @@ export const wikiPresentationLiveSessions = sqliteTable(
     code: text("code").notNull(),
     hostUserId: text("host_user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     stepIndex: integer("step_index").notNull().default(0),
+    snapshotJson: text("snapshot_json"),
+    cameraJson: text("camera_json"),
     startedAt: integer("started_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
     // Doubles as the heartbeat: the host refreshes it while presenting and a session
     // whose host closed the tab simply ages out, like a stale edit lease.

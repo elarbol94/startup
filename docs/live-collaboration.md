@@ -34,6 +34,17 @@ with an error message; retry after the connection recovers. Access removal or
 deletion stops synchronization and further server writes; pending local changes
 are retained. Restoring access requires reopening the editor.
 
+If the server rejects an edit as invalid or too large, the presentation editor
+separates that draft from the queue for automatic retry. **Download draft** saves
+a JSON copy with the canvas and shared state. Reopening the saved presentation
+loads the server version. Stored rejected copies remain available until explicitly
+discarded. If recovery storage is unavailable, download the draft before leaving
+the tab.
+
+The editor validates canvas edits before sharing them. If a collaborator adds a
+child while its frame is being deleted, the merge keeps the child's coordinates
+and assigns it to the nearest surviving ancestor or to the overview.
+
 ## Server and persistence (HTTP transport)
 
 `/api/wiki/collaboration/presentation/[id]`:

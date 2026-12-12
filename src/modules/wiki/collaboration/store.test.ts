@@ -15,7 +15,7 @@ vi.mock("@/db", async () => {
 });
 import { sqlite } from "@/db";
 import { createPage } from "../actions";
-import { createPresentation, savePresentation } from "../presentation-actions";
+import { createPresentation, restorePresentationRevision, savePresentation } from "../presentation-actions";
 import { applyRoomUpdate, authorize, loadRoom, replayRoom, roomExists } from "./store";
 import { documentJSON, encode, presentationJSON, patchPresentation } from "./codec";
 const viewer = { id: "a", name: "Alice" };
@@ -56,6 +56,38 @@ describe("durable collaboration", () => {
     sqlite.prepare("UPDATE wiki_pages SET deleted_at = 1 WHERE id = ?").run(id);
     expect(() => applyRoomUpdate("page", id, encode(Y.encodeStateAsUpdate(doc)), viewer)).toThrow();
   });
+  it("reconnects restored detail pages, children, steps and connector endpoints in a shared room", async () => {
+    const { id } = await createPresentation({ title: "Linked" });
+    const box = { x: 0, y: 0, width: 100, height: 100, rotation: 0 };
+    const shape = { ...box, type: "shape", content: { shape: "rect" } };
+    await savePresentation({ id, elements: [
+      { ...shape, id: "opener", detailId: "page" },
+      { ...box, type: "frame", id: "page", content: { label: "Detail", shape: "rect", color: "" } },
+      { ...shape, id: "left", parentId: "page", content: { text: "left" } },
+      { ...shape, id: "right", parentId: "page", content: { text: "right" } },
+      { ...shape, id: "arrow", parentId: "page", content: { shape: "arrow", connection: { fromId: "left", toId: "right", toSite: "top" } } },
+    ], steps: [{ id: "stop", elementId: "page" }] });
+    // The next edit snapshots the complete deck before the deletion.
+    sqlite.prepare("DELETE FROM wiki_presentation_revisions WHERE presentation_id = ?").run(id);
+    const doc = clone(loadRoom("presentation", id).state);
+    const before = presentationJSON(doc);
+    patchPresentation(doc, before, { ...before, elements: [{ ...before.elements[0], detailId: undefined }], steps: [] });
+    applyRoomUpdate("presentation", id, encode(Y.encodeStateAsUpdate(doc)), viewer);
+    const revision = sqlite.prepare("SELECT id FROM wiki_presentation_revisions WHERE presentation_id = ?").get(id) as { id: string };
+    await restorePresentationRevision({ revisionId: revision.id });
+    const { elements, steps } = presentationJSON(clone(loadRoom("presentation", id).state));
+    const page = elements.find(e => e.type === "frame")!;
+    expect(page.id).not.toBe("page");
+    expect(elements.find(e => e.id === "opener")?.detailId).toBe(page.id);
+    expect(steps[0].elementId).toBe(page.id);
+    expect(steps[0].id).not.toBe("stop");
+    const children = elements.filter(e => e.parentId === page.id);
+    expect(children).toHaveLength(3);
+    const child = (text: string) => children.find(e => e.type === "shape" && e.content.text === text)!.id;
+    expect(children.find(e => e.type === "shape" && e.content.shape === "arrow")?.content)
+      .toMatchObject({ connection: { fromId: child("left"), toId: child("right"), toSite: "top" } });
+  });
+
   it("projects shared presentation changes and denies viewers access to raw state", async () => {
     const { id } = await createPresentation({ title: "Shared", templateId: "pitch" });
     const room = loadRoom("presentation", id); const doc = clone(room.state); const before = presentationJSON(doc);
@@ -91,4 +123,29 @@ it("restores a platform document version through the live collaboration stream",
   expect(JSON.parse(row.content_json)).toEqual(documentJSON(clone(restored.state)));
   expect(sqlite.prepare("SELECT actor_id FROM platform_restores ORDER BY id DESC LIMIT 1").get()).toEqual({ actor_id: "a" });
   doc.destroy();
+});
+
+it.each([true, false])("preserves children of a concurrently removed frame when deletion arrives first: %s", async deletionFirst => {
+  const { id } = await createPresentation({ title: "Concurrent frame edits" });
+  const box = { x: 120, y: 180, width: 300, height: 140, rotation: 0 };
+  const frame = { ...box, type: "frame" as const, content: { label: "Frame", shape: "rect" as const, color: "" } };
+  await savePresentation({ id, elements: [{ ...frame, id: "outer" }, { ...frame, id: "inner", parentId: "outer" }], steps: [] });
+  const room = loadRoom("presentation", id);
+  const deleting = clone(room.state), inserting = clone(room.state);
+  const before = presentationJSON(deleting);
+  patchPresentation(deleting, before, { ...before, elements: before.elements.filter(element => element.id !== "inner") });
+  patchPresentation(inserting, before, { ...before, elements: [
+    ...before.elements,
+    { ...box, id: "new", type: "text", parentId: "inner", content: { text: "New text", align: "left", bold: false, color: "", fontSize: 32 } },
+  ] });
+  const updates = deletionFirst ? [deleting, inserting] : [inserting, deleting];
+  for (const doc of updates) {
+    applyRoomUpdate("presentation", id, encode(Y.encodeStateAsUpdate(doc)), viewer);
+    doc.destroy();
+  }
+  const stored = clone(loadRoom("presentation", id).state);
+  const { elements } = presentationJSON(stored);
+  expect(elements.map(element => element.id)).toEqual(["outer", "new"]);
+  expect(elements[1]).toMatchObject({ ...box, parentId: "outer", content: { text: "New text" } });
+  stored.destroy();
 });

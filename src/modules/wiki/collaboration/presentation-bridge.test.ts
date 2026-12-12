@@ -105,7 +105,7 @@ it("cancels a gesture without undoing remote work or an earlier local edit", () 
 it("keeps local snap guides when projecting a collaborative geometry update", () => {
   const provider = new CollaborationProvider("presentation", "guides-test");
   const empty = { title: "Guides", elements: [], steps: [], background: "", settings: defaultPresentationSettings };
-  patchPresentation(provider.doc, empty, { ...empty, elements: [0, 150, 500].map((x, i) => ({ id: String(i), type: "text" as const, x, y: 0, width: 100, height: 80, rotation: 0, content: { text: "Hello", fontSize: 32, bold: false, color: "", align: "left" as const } })) });
+  patchPresentation(provider.doc, { ...empty, title: "", background: "#ffffff" }, { ...empty, elements: [0, 150, 500].map((x, i) => ({ id: String(i), type: "text" as const, x, y: 0, width: 100, height: 80, rotation: 0, content: { text: "Hello", fontSize: 32, bold: false, color: "", align: "left" as const } })) });
   const source = presentationJSON(provider.doc), render = vi.fn();
   const bridge = new PresentationBridge(provider, initialPresentationCanvasState(source.elements, [], "", source.settings, source.title), render);
   const stop = bridge.connect(); render.mockClear();
@@ -186,5 +186,29 @@ it("does not re-read the document for a server round trip that changed nothing",
   expect(read).not.toHaveBeenCalled();
   provider.doc.transact(() => provider.doc.getMap("settings").set("title", "Renamed"), REMOTE);
   expect(read).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it("validates the proposed canvas before publishing or accumulating an undo entry", () => {
+  const provider = new CollaborationProvider("presentation", "validate-edit");
+  const source = { title: "Test", elements: [], steps: [], background: "", settings: defaultPresentationSettings };
+  const doc = provider.doc;
+  patchPresentation(doc, { ...source, title: "" }, source);
+  doc.getMap("settings").set("background", "");
+  const onInvalid = vi.fn();
+  const bridge = new PresentationBridge(provider, initialPresentationCanvasState([], [], "", source.settings, source.title), vi.fn(), onInvalid);
+  const stop = bridge.connect();
+  const after = vi.fn();
+  doc.on("update", after);
+  bridge.dispatch({ type: "edit", at: 1, elements: current => [...current, {
+    id: "oversized", type: "frame", x: 0, y: 0, width: 20_001, height: 100, rotation: 0,
+    content: { label: "Too wide", shape: "rect", color: "" },
+  }] });
+  expect(onInvalid).toHaveBeenCalledOnce();
+  expect(after).not.toHaveBeenCalled();
+  expect(bridge.undo?.canUndo()).toBe(false);
+  bridge.dispatch({ type: "touch", title: "Still editable" });
+  expect(after).toHaveBeenCalledOnce();
+  expect(presentationJSON(doc).title).toBe("Still editable");
   stop();
 });

@@ -2,8 +2,8 @@
 // the player turns over to like the back of a card. The frame lives on the same canvas, far
 // below the deck, so editing, undo, collaboration and export treat it like every other frame;
 // only what is shown at a time is scoped to one "scene". Re-exported by presentation.ts.
-import { presentationAncestors, presentationDescendants } from "./presentation-hierarchy";
-import { PRESENTATION_FRAME_SIZE } from "./presentation-frames";
+import { isPresentationElementLocked, presentationAncestors, presentationDescendants } from "./presentation-hierarchy";
+import { PRESENTATION_FRAME_SIZE, removePresentationElements } from "./presentation-frames";
 import { presentationCameraBounds, unionBounds } from "./presentation-geometry";
 import type { PresentationBounds, PresentationElement, PresentationStep } from "./presentation-model";
 
@@ -124,27 +124,43 @@ export function presentationElementCaption(element: PresentationElement): string
 /** Creates the detail page of `boxId` and links it; the new frame is the last element. */
 export function createPresentationDetail(elements: PresentationElement[], boxId: string, frameId: string): PresentationElement[] {
   const box = elements.find((element) => element.id === boxId);
-  if (!box || presentationDetails(elements).frameByBox.has(boxId)) return elements;
+  if (!box || elements.length >= 500 || isPresentationElementLocked(elements, boxId) || presentationDetails(elements).frameByBox.has(boxId)) return elements;
   const frame: PresentationElement = { id: frameId, type: "frame", ...nextDetailFrameBounds(elements), rotation: 0,
     content: { label: presentationElementCaption(box), shape: "rect", color: "" } };
   return [...elements.map((element) => element.id === boxId ? { ...element, detailId: frameId } : element), frame];
 }
 
-/** Unlinks a detail page and deletes it with everything on it, nested detail pages included. */
-export function removePresentationDetail(elements: PresentationElement[], boxId: string): PresentationElement[] {
-  const frameId = presentationDetails(elements).frameByBox.get(boxId);
-  if (!frameId) return elements;
-  const doomed = new Set<string>();
-  const collect = (sceneId: string) => {
-    for (const element of presentationSceneElements(elements, sceneId)) {
-      doomed.add(element.id);
-      const nested = presentationDetails(elements).frameByBox.get(element.id);
-      if (nested && !doomed.has(nested)) collect(nested);
-    }
-  };
-  collect(frameId);
-  return elements.filter((element) => !doomed.has(element.id))
-    .map((element) => element.id === boxId ? { ...element, detailId: undefined } : element);
+/** IDs lost when the link is removed, or null if a lock protects the edit. */
+export function presentationDetailRemoval(elements: PresentationElement[], boxId: string): Set<string> | null {
+  const { frameByBox, sceneOf } = presentationDetails(elements);
+  if (!frameByBox.has(boxId) || isPresentationElementLocked(elements, boxId)) return null;
+  const destinations = new Map<PresentationSceneId, string[]>();
+  for (const [opener, frame] of frameByBox) {
+    if (opener === boxId) continue;
+    const scene = sceneOf(opener);
+    const targets = destinations.get(scene) ?? [];
+    targets.push(frame);
+    destinations.set(scene, targets);
+  }
+  // Keep the original scene membership while removing one edge. Otherwise the contents of
+  // the disconnected frame would appear to be on the overview and keep their details alive.
+  const reachable = new Set<PresentationSceneId>([null]);
+  for (const scene of reachable) {
+    for (const target of destinations.get(scene) ?? []) reachable.add(target);
+  }
+  const removed = new Set(elements.filter((element) => !reachable.has(sceneOf(element.id))).map((element) => element.id));
+  const touchesLocked = elements.some((element) =>
+    (removed.has(element.id) || removed.has(element.parentId ?? "") || removed.has(element.detailId ?? ""))
+    && isPresentationElementLocked(elements, element.id));
+  return touchesLocked ? null : removed;
+}
+
+/** Unlinks one opener and deletes pages that no remaining link can reach. */
+export function removePresentationDetail(elements: PresentationElement[], boxId: string, confirmed?: Set<string>): PresentationElement[] {
+  const removed = presentationDetailRemoval(elements, boxId);
+  if (!removed || (confirmed && [...removed].some((id) => !confirmed.has(id)))) return elements;
+  return removePresentationElements(elements, removed).map((element) =>
+    element.id === boxId || removed.has(element.detailId ?? "") ? { ...element, detailId: undefined } : element);
 }
 
 /**

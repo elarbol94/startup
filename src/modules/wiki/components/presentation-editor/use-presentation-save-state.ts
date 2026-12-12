@@ -16,7 +16,7 @@ export function usePresentationSaveState(
     return () => { unsubscribe?.(); window.removeEventListener("online", listener); window.removeEventListener("offline", listener); };
   }, [collaboration]);
   const derive = (online: boolean) => presentationSaveState({
-    collaboration: collaboration && { status: collaboration.status, hasPendingChanges: collaboration.hasPendingChanges },
+    collaboration: collaboration && { status: collaboration.status, hasPendingChanges: collaboration.hasPendingChanges, recoveryAvailable: collaboration.recoveryAvailable },
     online, local, dirty, failed,
   });
   return useSyncExternalStore(subscribe, () => derive(navigator.onLine), () => derive(true));

@@ -6,7 +6,8 @@ import { editorLinkDOMEvents } from "../lib/editor-links";
 
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { TextSelection } from "@tiptap/pm/state";
+import { Extension } from "@tiptap/core";
+import { Plugin, TextSelection } from "@tiptap/pm/state";
 import Collaboration from "@tiptap/extension-collaboration";
 import { useCollaborationContext } from "../collaboration/ui";
 import { richExtensions, toDoc, fromDoc, type Content } from "../collaboration/rich-text";
@@ -14,6 +15,24 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { useTextPrompt } from "@/components/ui/text-prompt-dialog";
 import { presentationLinkSchema } from "../lib/presentation";
+import { presentationRichTextSchema } from "../lib/presentation-model";
+import { toast } from "sonner";
+
+const PresentationTextLimits = Extension.create<{ onInvalid: () => void }>({
+  name: "presentationTextLimits",
+  addProseMirrorPlugins() {
+    return [new Plugin({
+      filterTransaction: transaction => {
+        // Remote updates are already in the Yjs document. Validate local changes
+        // before ProseMirror commits them and the collaboration plug-in broadcasts them.
+        if (!transaction.docChanged || transaction.getMeta(ySyncPluginKey)?.isChangeOrigin) return true;
+        if (presentationRichTextSchema.safeParse(fromDoc(transaction.doc.toJSON())).success) return true;
+        this.options.onInvalid();
+        return false;
+      },
+    })];
+  },
+});
 
 
 /**
@@ -31,14 +50,13 @@ export function PresentationRichText({ content, onChange, disabled, elementId, i
   const editor = useEditor({
     immediatelyRender: inline,
     autofocus: autoFocus && !inline ? "all" : false,
-    extensions: [...richExtensions(), ...(collaboration ? [Collaboration.configure({ document: collaboration.doc, field: `rich:${elementId}` })] : [])],
+    extensions: [...richExtensions(), PresentationTextLimits.configure({ onInvalid: () => toast.error(t("richTextLimit"), { id: "presentation-rich-text-limit" }) }), ...(collaboration ? [Collaboration.configure({ document: collaboration.doc, field: `rich:${elementId}` })] : [])],
     content: collaboration ? undefined : toDoc(content), editable: !disabled,
     editorProps: {
       handleDOMEvents: editorLinkDOMEvents, attributes: { class: inline ? "h-full min-h-12 outline-none" : "min-h-24 rounded-md border p-2 text-sm outline-none focus:ring-2 focus:ring-indigo-500", role: "textbox", "aria-label": label ?? t("richText"), "aria-multiline": "true" } },
     onUpdate: ({ editor, transaction }) => {
       const next = fromDoc(editor.getJSON());
-      if (next.text.length > 5000 || (next.runs?.length ?? 0) > 200) editor.commands.undo();
-      else if (!transaction.getMeta(ySyncPluginKey)?.isChangeOrigin
+      if (!transaction.getMeta(ySyncPluginKey)?.isChangeOrigin
         && JSON.stringify(fromDoc(toDoc(current.current.content))) !== JSON.stringify(next)) {
         current.current.onChange({ ...current.current.content, ...next });
       }

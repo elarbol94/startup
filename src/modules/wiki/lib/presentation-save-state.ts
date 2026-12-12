@@ -2,15 +2,15 @@
 // components/presentation-editor/use-presentation-save-state.ts.
 import type { CollaborationStatus } from "../collaboration/provider";
 
-export type PresentationSaveState = "idle" | "unsaved" | "saving" | "saved" | "error" | "offline";
+export type PresentationSaveState = "idle" | "unsaved" | "saving" | "saved" | "error" | "offline" | "recoveryUnavailable";
 
 export type PresentationSaveInput = {
   /** The collaboration transport, when the editor writes through one (every editor does). */
-  collaboration: { status: CollaborationStatus; hasPendingChanges: boolean } | null;
+  collaboration: { status: CollaborationStatus; hasPendingChanges: boolean; recoveryAvailable: boolean } | null;
   /** navigator.onLine */
   online: boolean;
   /** Without collaboration: the editor's own write bookkeeping. */
-  local: Exclude<PresentationSaveState, "unsaved" | "offline">;
+  local: Exclude<PresentationSaveState, "unsaved" | "offline" | "recoveryUnavailable">;
   dirty: boolean;
   failed: boolean;
 };
@@ -23,7 +23,8 @@ export type PresentationSaveInput = {
  */
 export function presentationSaveState({ collaboration, online, local, dirty, failed }: PresentationSaveInput): PresentationSaveState {
   if (!collaboration) return local === "saving" ? "saving" : failed ? "error" : dirty ? "unsaved" : local;
-  const { status, hasPendingChanges } = collaboration;
+  const { status, hasPendingChanges, recoveryAvailable } = collaboration;
+  if (hasPendingChanges && !recoveryAvailable) return "recoveryUnavailable";
   if (status === "denied" || status === "error") return hasPendingChanges ? "error" : "saved";
   if (status === "connecting") return "idle";
   if (!hasPendingChanges) return "saved";

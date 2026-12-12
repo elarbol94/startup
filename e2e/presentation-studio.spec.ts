@@ -422,7 +422,7 @@ test("format shortcuts copy appearance without replacing target text", async ({ 
   const a = page.locator('[data-testid="rf__node-a"]'), b = page.locator('[data-testid="rf__node-b"]');
   await a.click();
   await properties(page);
-  await page.getByRole("spinbutton", { name: "Schriftgröße", exact: true }).fill("48");
+  await page.getByTestId("properties-typography").getByRole("spinbutton", { name: "Schriftgröße", exact: true }).fill("48");
   await page.keyboard.press("Tab");
   // Back to the canvas with a still selected; clicking the selected box again would edit its text.
   await page.locator("[data-presentation-canvas]").focus();
