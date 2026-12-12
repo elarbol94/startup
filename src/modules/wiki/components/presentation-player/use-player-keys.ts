@@ -49,7 +49,7 @@ export function usePlayerKeys(actions: PlayerKeyActions): string {
       if (act.following || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       // A key sent to the window or document (clicker software, an extension) has no element.
       const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (target?.closest("[role=dialog], input, textarea, select, [contenteditable='true']")) return;
       const onControl = Boolean(target?.closest("button, a, [role='button']"));
       // Space and Enter activate a focused control; they must not also move the presentation.
       if ((event.key === " " || event.key === "Enter") && onControl) return;

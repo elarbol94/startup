@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CheckCircle2, CircleCheck, CircleHelp, Pencil, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,21 +33,23 @@ function Evidence({ ids, segments, nameOf }: { ids: string[]; segments: Map<stri
   );
 }
 
-function ProtocolView({ content, segments, nameOf, actionItems }: {
-  content: ProtocolContent; segments: Map<string, Segment>; nameOf: (key: string) => string; actionItems: React.ReactNode;
+function ProtocolView({ content, segments, nameOf, actionItems, decisionKey }: {
+  content: ProtocolContent; segments: Map<string, Segment>; nameOf: (key: string) => string; actionItems: React.ReactNode; decisionKey?: string;
 }) {
   const t = useTranslations("meetings");
+  const selected = useRef<HTMLLIElement>(null);
+  useEffect(() => { selected.current?.scrollIntoView({ block: "nearest" }); }, [decisionKey]);
   const section = (title: string, children: React.ReactNode) => (
     <section className="space-y-2">
       <h3 className="text-[11px] font-semibold tracking-[0.12em] text-text-tertiary uppercase">{title}</h3>
       {children}
     </section>
   );
-  const list = (items: Array<{ key: string; text: string; evidence: string[] }>, Icon: typeof CircleCheck) => items.length
+  const list = (items: Array<{ key: string; text: string; evidence: string[] }>, Icon: typeof CircleCheck, highlight?: string) => items.length
     ? (
       <ul className="space-y-1 text-[13.5px]">
         {items.map((item) => (
-          <li key={item.key} className="flex gap-2 py-1">
+          <li key={item.key} ref={item.key === highlight ? selected : undefined} aria-current={item.key === highlight || undefined} className="flex gap-2 rounded py-1 aria-current:bg-brand-soft">
             <Icon className="mt-0.5 size-[15px] shrink-0 text-brand-ink" aria-hidden />
             <div className="min-w-0">{item.text}<Evidence ids={item.evidence} segments={segments} nameOf={nameOf} /></div>
           </li>
@@ -65,14 +67,14 @@ function ProtocolView({ content, segments, nameOf, actionItems }: {
           ))}
         </ol>
       ) : <p className="text-[13.5px] text-muted-foreground">{t("protocol.nothing")}</p>)}
-      {section(t("protocol.decisions"), list(content.decisions, CircleCheck))}
+      {section(t("protocol.decisions"), list(content.decisions, CircleCheck, decisionKey))}
       {section(t("protocol.actionItems"), actionItems)}
       {section(t("protocol.openQuestions"), list(content.openQuestions, CircleHelp))}
     </div>
   );
 }
 
-export function ProtocolPanel({ detail, options }: { detail: MeetingDetail; options: MeetingFormOptions }) {
+export function ProtocolPanel({ detail, options, decisionKey }: { detail: MeetingDetail; options: MeetingFormOptions; decisionKey?: string }) {
   const t = useTranslations("meetings");
   const { pending, run } = useMeetingAction();
   const [editing, setEditing] = useState(false);
@@ -132,6 +134,7 @@ export function ProtocolPanel({ detail, options }: { detail: MeetingDetail; opti
       {!isApproved && <p className="text-xs text-muted-foreground">{approved ? t("protocol.newerDraft", { version: approved.version }) : t("protocol.reviewHint")}</p>}
       <ProtocolView
         content={current.content}
+        decisionKey={isApproved ? decisionKey : undefined}
         segments={segments}
         nameOf={nameOf}
         actionItems={isApproved
@@ -145,10 +148,10 @@ export function ProtocolPanel({ detail, options }: { detail: MeetingDetail; opti
             : <p className="text-[13.5px] text-muted-foreground">{t("protocol.nothing")}</p>}
       />
       {approved && !isApproved && (
-        <details className="rounded-xl border bg-surface-raised px-[18px] py-3">
+        <details open={decisionKey ? true : undefined} className="rounded-xl border bg-surface-raised px-[18px] py-3">
           <summary className="cursor-pointer text-sm font-medium">{t("protocol.showApproved", { version: approved.version })}</summary>
           <div className="mt-3">
-            <ProtocolView content={approved.content} segments={segments} nameOf={nameOf}
+            <ProtocolView content={approved.content} decisionKey={decisionKey} segments={segments} nameOf={nameOf}
               actionItems={<ActionItems detail={detail} protocolId={approved.id} items={approved.content.actionItems} options={options} />} />
           </div>
         </details>

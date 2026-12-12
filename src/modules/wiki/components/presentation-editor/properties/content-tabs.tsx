@@ -117,6 +117,7 @@ export function PictureTab({ element, updateElement, disabled }: { element: Extr
 export function ChartTab({ element, updateElement, disabled }: { element: Extract<PresentationElement, { type: "chart" }>; updateElement: Update; disabled: boolean }) {
   const t = useTranslations("wiki.presentations");
   const studio = useTranslations("presentationStudio");
+  const integration = useTranslations("wiki.presentations.integrations");
   const set = patcher(updateElement, element);
   const { content } = element;
   return <fieldset disabled={disabled}>
@@ -127,7 +128,7 @@ export function ChartTab({ element, updateElement, disabled }: { element: Extrac
       <FormatRow label={studio("color")}><ColorPicker aria-label={studio("color")} value={content.color || "#6366f1"} onChange={(color) => set({ color })} /></FormatRow>
       <BackgroundRow element={element} updateElement={updateElement} />
     </FormatSection>
-    <FormatSection title={t("properties.sections.data")} open>
+    {content.accounting ? <p className="px-3 py-2 text-xs text-muted-foreground">{integration("accountingPrivate")}</p> : <FormatSection title={t("properties.sections.data")} open>
       <div className="space-y-1">{content.data.map((point, index) => <div className="flex gap-1" key={index}>
         <Input aria-label={studio("dataLabel")} className="h-8" value={point.label} maxLength={100} onChange={(event) => set({ data: content.data.map((p, i) => i === index ? { ...p, label: event.target.value } : p) })} />
         <input className="h-8 w-20 rounded-md border bg-background px-2 text-right text-sm" aria-label={studio("dataValue")} type="number" defaultValue={point.value} key={`${element.id}-${index}-${point.value}`}
@@ -135,7 +136,7 @@ export function ChartTab({ element, updateElement, disabled }: { element: Extrac
         <Button type="button" variant="ghost" size="icon-sm" aria-label={studio("removePoint")} disabled={content.data.length <= 1} onClick={() => set({ data: content.data.filter((_, i) => i !== index) })}>×</Button>
       </div>)}</div>
       <Button type="button" size="sm" variant="outline" className="w-full" disabled={content.data.length >= 50} onClick={() => set({ data: [...content.data, { label: studio("newPoint"), value: 0 }] })}>{studio("addPoint")}</Button>
-    </FormatSection>
+    </FormatSection>}
   </fieldset>;
 }
 

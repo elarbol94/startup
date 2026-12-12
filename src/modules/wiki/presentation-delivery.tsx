@@ -1,23 +1,31 @@
 import { presentationMedia } from "./lib/presentation-media";
 import { withoutPresentationSources } from "./lib/presentation-source";
+import { withoutPresentationIntegrationReferences } from "./lib/presentation-integration-visibility";
 import fs from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { renderStaticHtml } from "@/lib/render-static-html";
 import { db } from "@/db";
-import { wikiPresentations } from "@/db/schema";
+import { wikiPresentations, wikiPresentationAccess } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { getAttachment, getAttachmentAbsolutePath } from "@/lib/files";
 import { parsePresentationCanvas, parsePresentationSteps, normalizeSteps, presentationCameraBounds, presentationDetails, presentationHiddenIds, presentationSceneElements, presentationStopBounds, presentationStops, presentationTour, unionBounds, type PresentationSceneId, type PresentationSnapshot } from "./lib/presentation";
 import { PresentationContent } from "./components/presentation-content";
-import { presentationIdForToken } from "./presentation-access";
+import { presentationSnapshotSchema } from "./lib/presentation";
+import { presentationTokenHash } from "./presentation-access";
 
 export const presentationMediaIds = (snapshot: PresentationSnapshot) => new Set(presentationMedia(snapshot.elements).map((ref) => ref.attachmentId));
 export function publicPresentation(token: string): PresentationSnapshot | null {
-  const id = presentationIdForToken(token);
-  const row = id ? db.select().from(wikiPresentations).where(eq(wikiPresentations.id, id)).get() : null;
+  if (!/^[a-f0-9]{64}$/.test(token)) return null;
+  const access = db.select().from(wikiPresentationAccess).where(eq(wikiPresentationAccess.publicTokenHash, presentationTokenHash(token))).get();
+  if (!access) return null;
+  if (access.publicSnapshotJson !== null) {
+    try { return presentationSnapshotSchema.parse(JSON.parse(access.publicSnapshotJson)); }
+    catch { return null; }
+  }
+  const row = db.select().from(wikiPresentations).where(eq(wikiPresentations.id, access.presentationId)).get();
   if (!row) return null;
   const canvas = parsePresentationCanvas(row.elementsJson);
-  return withoutPresentationSources({ ...canvas, title: row.title, steps: normalizeSteps(parsePresentationSteps(row.pathJson), canvas.elements).map((step) => ({ ...step, notes: undefined })) });
+  return withoutPresentationIntegrationReferences(withoutPresentationSources({ ...canvas, title: row.title, steps: normalizeSteps(parsePresentationSteps(row.pathJson), canvas.elements).map((step) => ({ ...step, notes: undefined })) }));
 }
 
 export async function offlinePresentationMedia(snapshot: PresentationSnapshot) {
@@ -39,7 +47,8 @@ const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (character) => ({ 
 export type DeliveryLabels = { previous: string; next: string; overview: string; play: string; pause: string; fullscreen: string; noSteps: string };
 
 /** A complete local-file player. No cookies, application code, network fonts or CDN. */
-export function renderPresentationHtml(snapshot: PresentationSnapshot, media: (id: string) => string, labels: DeliveryLabels, locale: string) {
+export function renderPresentationHtml(source: PresentationSnapshot, media: (id: string) => string, labels: DeliveryLabels, locale: string) {
+  const snapshot = withoutPresentationIntegrationReferences(source);
   const ordered = [...snapshot.elements.filter((element) => element.type === "frame"), ...snapshot.elements.filter((element) => element.type !== "frame")];
   // The file walks the talk as a clicker does in the player: detail pages on the path are
   // visited where they open, each shown on its own -- never as far-off frames on the overview.

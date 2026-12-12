@@ -12,6 +12,7 @@ export * from "@/modules/wiki/schema";
 export * from "@/modules/wiki/pdf-schema";
 export * from "@/modules/wiki/figure-schema";
 export * from "@/modules/wiki/presentation-schema";
+export * from "@/modules/wiki/presentation-workshop-schema";
 export * from "@/modules/context/schema";
 export * from "@/modules/municipalities/schema";
 export * from "@/modules/wiki/collaboration/schema";

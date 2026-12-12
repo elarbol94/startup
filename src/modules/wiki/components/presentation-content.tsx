@@ -78,8 +78,8 @@ export function PresentationTextBody({ content: c, interactive, style: extra, de
 }
 
 /** Shared by the editor, presenter previews, print, public and offline delivery. */
-function Content({ element, mediaUrl = (id) => `/api/files/${id}`, interactive = true }: {
-  element: PresentationElement; mediaUrl?: (id: string) => string; interactive?: boolean;
+function Content({ element, mediaUrl = (id) => `/api/files/${id}`, interactive = true, showDenseChartLabels = false }: {
+  element: PresentationElement; mediaUrl?: (id: string) => string; interactive?: boolean; showDenseChartLabels?: boolean;
 }) {
   if (element.type === "text") return <PresentationTextBody content={element.content} interactive={interactive} defaults={textBodyDefaults(element)} />;
   if (element.type === "image") {
@@ -101,7 +101,8 @@ function Content({ element, mediaUrl = (id) => `/api/files/${id}`, interactive =
     return <Icon width="100%" height="100%" color={element.content.color || "currentColor"} aria-label={element.content.label || element.content.name} role="img" />;
   }
   if (element.type === "chart") {
-    const { data, kind, title, color = "#6366f1" } = element.content;
+    const { data, kind, title, color = "#6366f1", accounting } = element.content;
+    if (accounting) return <div style={{ display: "grid", placeItems: "center", height: "100%", textAlign: "center" }}>{title}</div>;
     const min = Math.min(0, ...data.map((point) => point.value));
     const max = Math.max(1, ...data.map((point) => point.value));
     const y = (value: number) => 210 - (value - min) / (max - min) * 165;
@@ -122,7 +123,7 @@ function Content({ element, mediaUrl = (id) => `/api/files/${id}`, interactive =
           }
           return <g key={i} tabIndex={interactive ? 0 : undefined} aria-label={label}><title>{label}</title>
             {kind === "bar" ? <rect x={x(i) - 180 / data.length} y={Math.min(y(point.value), y(0))} width={360 / data.length} height={Math.max(1, Math.abs(y(point.value) - y(0)))} fill={color} /> : <circle cx={x(i)} cy={y(point.value)} r="5" fill={color} />}
-            {data.length <= 10 && <text x={x(i)} y="242" textAnchor="middle" fontSize="12" fill="currentColor">{point.label.slice(0, 14)}</text>}
+            {(data.length <= 10 || showDenseChartLabels) && <text x={x(i)} y="242" textAnchor="middle" fontSize="12" fill="currentColor">{point.label.slice(0, 14)}</text>}
           </g>;
         })}
       </svg>

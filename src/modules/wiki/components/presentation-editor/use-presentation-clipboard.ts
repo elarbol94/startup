@@ -55,7 +55,7 @@ async function copyAttachments(ids: string[], presentationId: string) {
 
 export function usePresentationClipboard({
   selection, selectedIds, canMutate, elements, sceneId, disabled, contextPosition, reactFlow, viewportCenter,
-  presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef,
+  presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef, pasteLines,
 }: {
   selection: PresentationElement[];
   selectedIds: string[];
@@ -73,6 +73,7 @@ export function usePresentationClipboard({
   latest: RefObject<{ canvas: PresentationCanvasState; readOnly: boolean }>;
   t: ReturnType<typeof useTranslations<"wiki">>;
   commandRoot: RefObject<HTMLElement | null>;
+  pasteLines?: (raw: string) => boolean;
   canvasRef: RefObject<HTMLElement | null>;
 }) {
   const failed = () => toast.error(t("presentations.interactions.clipboardError"));
@@ -136,7 +137,7 @@ export function usePresentationClipboard({
   const pasteText = (raw: string) => {
     if (internal && raw === internal.raw) { paste(internal.source, internal.elements, internal.deckId, internal.sceneId); return; }
     let copied: PresentationElement[];
-    try { copied = parsePresentationClipboard(raw); } catch { failed(); return; }
+    try { copied = parsePresentationClipboard(raw); } catch { if (!pasteLines?.(raw)) failed(); return; }
     paste(`external:${raw.length}:${raw.slice(0, 200)}`, copied);
   };
 

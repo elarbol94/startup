@@ -82,6 +82,11 @@ export function presentationRemovalSet(elements: PresentationElement[], ids: Ite
     if (isSectionFrame(element)) removed.add(id);
     else for (const inner of presentationDescendants(elements, new Set([id]))) removed.add(inner);
   }
+  for (const element of elements) {
+    if (element.type !== "shape" || element.board?.kind !== "branch" || isPresentationElementLocked(elements, element.id)) continue;
+    const { fromId, toId } = element.content.connection ?? {};
+    if ((fromId && removed.has(fromId)) || (toId && removed.has(toId))) removed.add(element.id);
+  }
   return removed;
 }
 

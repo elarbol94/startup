@@ -27,10 +27,10 @@ import { AllocationTable, ProjectsPanel } from "./personnel-workspace/projects-p
 import { FundingPanel } from "./personnel-workspace/funding-panel";
 import { RulesPanel, ScenariosPanel } from "./personnel-workspace/scenarios-rules-panels";
 
-export function PersonnelWorkspace({ data, locale }: { data: PersonnelWorkspaceData; locale: string }) {
+export function PersonnelWorkspace({ data, locale, employeeId }: { data: PersonnelWorkspaceData; locale: string; employeeId?: string }) {
   const t = personnelCopy(locale);
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(employeeId ? "people" : "overview");
   const [createPersonRequest, setCreatePersonRequest] = useState(0);
   const openPersonForm = () => { setTab("people"); setCreatePersonRequest((value) => value + 1); };
   // N ("Neu") opens the person form from every tab of the section.
@@ -140,7 +140,7 @@ export function PersonnelWorkspace({ data, locale }: { data: PersonnelWorkspaceD
       </SubNav>
 
       {tab === "overview" && <OverviewPanel {...panel} onCreatePerson={openPersonForm} />}
-      {tab === "people" && <PeoplePanel key={createPersonRequest} initialOpen={createPersonRequest > 0} {...panel} />}
+      {tab === "people" && <PeoplePanel key={createPersonRequest} initialOpen={createPersonRequest > 0} employeeId={employeeId} {...panel} />}
       {tab === "calculator" && <CalculatorPanel t={t} locale={locale} calc={calc} setCalc={setCalc} annual={annual} monthly={monthly} scenarioName={scenarioName} setScenarioName={setScenarioName} scenarioEmployeeId={scenarioEmployeeId} setScenarioEmployeeId={setScenarioEmployeeId} people={data.people} locations={data.locations} pending={pending} save={() => annual && run(() => savePersonnelScenario({ name: scenarioName, employeeId: scenarioEmployeeId || null, planningYear: calc.year, input: { ...calc, ...employeePlanFromCalculator(calc, location?.id ?? "") }, result: annual as unknown as Record<string, unknown>, ruleVersion: annual.ruleVersion }), t.scenarioSaved)} />}
       {tab === "projects" && <ProjectsPanel {...panel} />}
       {tab === "funding" && <FundingPanel {...panel} />}

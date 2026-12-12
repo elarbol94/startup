@@ -51,15 +51,15 @@ export function NewPresentationForm({ open: controlledOpen, onOpenChange, hideTr
     setSelected(id);
     setPreviewIndex(0);
   };
-  const create = async () => {
+  const create = async (brainstorm = false) => {
     if (busy) return;
     setBusy(true);
     try {
-      const { id } = await createPresentation({ title: title.trim() || t("presentations.untitled"), untitled: !title.trim(), templateId: selected === "blank" ? undefined : selected, locale, paletteId });
+      const { id } = await createPresentation({ title: title.trim() || t("presentations.untitled"), untitled: !title.trim(), templateId: brainstorm || selected === "blank" ? undefined : selected, locale, paletteId });
       setOpen(false);
       setTitle("");
       setBusy(false);
-      router.push(`/wiki/presentations/${id}`);
+      router.push(`/wiki/presentations/${id}` + (brainstorm ? "?mode=brainstorm" : ""));
     } catch {
       toast.error(t("presentations.createFailed"));
       setBusy(false);
@@ -142,6 +142,7 @@ export function NewPresentationForm({ open: controlledOpen, onOpenChange, hideTr
           </div>
           <div className="flex shrink-0 items-center justify-between gap-4 border-t bg-background px-4 py-4 sm:px-6">
             <p className="hidden text-xs text-muted-foreground sm:block">{t("presentations.templateReady")}</p>
+            <Button variant="outline" data-testid="workspace-new-board" disabled={busy} onClick={() => void create(true)}>{t("presentations.workspace.newBoard")}</Button>
             <Button className="w-full sm:w-auto" disabled={busy} onClick={() => void create()}>
               {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
               {t(selected === "blank" ? "presentations.createBlank" : "presentations.useTemplate")}

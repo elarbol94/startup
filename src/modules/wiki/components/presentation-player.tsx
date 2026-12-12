@@ -43,6 +43,7 @@ import { PresentationFollowBadge, usePresentationFollower } from "./presentation
 import { PresentationDocumentTitle } from "./presentation-editor/presentation-document-title";
 import { PlayerControls } from "./presentation-player/player-controls";
 import { BlankScreenOverlay, SpotlightOverlay, StopNumberBadge, type BlankScreen } from "./presentation-player/player-overlays";
+import { PresenterTools } from "./presentation-workspace/presenter-tools";
 import { useIdle } from "./presentation-player/use-idle";
 import { usePlayerKeys } from "./presentation-player/use-player-keys";
 import { usePlayerFocus } from "./presentation-player/use-player-focus";
@@ -124,7 +125,7 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
 
   const hiddenIds = useMemo(() => presentationHiddenIds(elements, steps, stops[index]?.stepIndex ?? -1), [elements, steps, stops, index]);
   const animationMs = reducedMotion ? 0 : stops[index]?.step.animationMs ?? 300;
-  const nodes = useMemo(() => elementsToNodes(sceneElements, { editable: false, enteringIds: reducedMotion ? undefined : enteringIds, hiddenIds, animationMs, background: surface, openerIds: follow ? undefined : openerIds }), [surface, sceneElements, enteringIds, hiddenIds, animationMs, reducedMotion, follow, openerIds]);
+  const nodes = useMemo(() => elementsToNodes(sceneElements, { editable: false, enteringIds: reducedMotion ? undefined : enteringIds, hiddenIds, animationMs, background: surface, openerIds: follow ? undefined : openerIds, accountingPresentationId: follow ? undefined : presentation.id }), [surface, sceneElements, enteringIds, hiddenIds, animationMs, reducedMotion, follow, openerIds, presentation.id]);
 
   /** Fits a stop with the usual padding, plus the control bar's height at the bottom so the
    * bar never covers it. */
@@ -590,6 +591,8 @@ function Player({ presentation, follow, startStepId }: { presentation: Presentat
       />
       </div>
 
+      {!blank && <PresenterTools id={presentation.id} elements={elements} following={following} idle={idle}
+        stops={stops} position={position} go={go} pause={() => setPlaying(false)} />}
       {spotlight && <SpotlightOverlay />}
       <BlankScreenOverlay screen={blank} />
       <StopNumberBadge digits={stopNumber} />

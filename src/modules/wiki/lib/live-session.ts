@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { withoutPresentationSources } from "./presentation-source";
+import { withoutPresentationIntegrationReferences } from "./presentation-integration-visibility";
 import { presentationElementsSchema, presentationSettingsSchema, presentationStepsSchema } from "./presentation-model";
 
 /**
@@ -65,10 +66,10 @@ export const liveSnapshotSchema = z.object({
 /** Only presentation content belongs in the shared copy. Strip editing metadata and notes. */
 export function liveAudienceSnapshot(snapshot: z.infer<typeof liveSnapshotSchema>) {
   const { title, elements, steps, background, settings } = snapshot;
-  return withoutPresentationSources({
+  return withoutPresentationIntegrationReferences(withoutPresentationSources({
     title, elements, background, settings,
     steps: steps.map(({ id, elementId, durationMs, action, animationMs }) => ({ id, elementId, durationMs, action, animationMs })),
-  });
+  }));
 }
 
 export function isLiveSessionStale(heartbeatAt: number, now: number): boolean {

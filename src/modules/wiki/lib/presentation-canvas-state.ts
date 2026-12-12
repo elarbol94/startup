@@ -46,6 +46,7 @@ export type PresentationCanvasAction =
     type: "edit";
     at: number;
     separate?: boolean;
+    document?: Pick<PresentationSnapshot, "title" | "background" | "settings">;
     elements?: (current: PresentationElement[], steps: PresentationStep[]) => PresentationElement[];
     steps?: (current: PresentationStep[], elements: PresentationElement[]) => PresentationStep[];
   }
@@ -157,7 +158,10 @@ export function presentationCanvasReducer(
     case "edit": {
       const elements = action.elements ? action.elements(state.elements, state.steps) : state.elements;
       const steps = action.steps ? action.steps(state.steps, elements) : state.steps;
-      return commitCanvas(state, elements, steps, action.at, action.separate);
+      const next = commitCanvas(state, elements, steps, action.at, action.separate);
+      if (!action.document) return next;
+      const { title, background, settings } = action.document;
+      return { ...next, title, background, settings };
     }
     case "geometry": {
       const result = applyGeometryChanges(state.elements, action.changes, action.tolerance, state.guides, undefined, action.snap);

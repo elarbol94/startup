@@ -44,19 +44,21 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  portalContainer,
   onOverlayClick,
   onOverlayPointerDown,
   onOverlayPointerDownCapture,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  portalContainer?: DialogPrimitive.Portal.Props["container"]
   onOverlayClick?: React.MouseEventHandler<HTMLDivElement>
   onOverlayPointerDown?: React.PointerEventHandler<HTMLDivElement>
   onOverlayPointerDownCapture?: React.PointerEventHandler<HTMLDivElement>
 }) {
   const t = useTranslations("common")
   return (
-    <DialogPortal>
+    <DialogPortal container={portalContainer}>
       <DialogOverlay onClick={onOverlayClick} onPointerDown={onOverlayPointerDown} onPointerDownCapture={onOverlayPointerDownCapture} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"

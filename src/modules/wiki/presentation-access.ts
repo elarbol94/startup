@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { wikiPresentationAccess, wikiPresentationMembers, wikiPresentations } from "@/db/schema";
 
@@ -22,7 +22,11 @@ export function requirePresentationAccess(id: string, viewer: { id: string; role
   return role;
 }
 export function presentationAccessSettings(id: string) {
-  return db.select().from(wikiPresentationAccess).where(eq(wikiPresentationAccess.presentationId, id)).get();
+  return db.select({
+    restricted: wikiPresentationAccess.restricted, coediting: wikiPresentationAccess.coediting,
+    publicTokenHash: wikiPresentationAccess.publicTokenHash,
+    hasSelection: sql<number>`${wikiPresentationAccess.publicSnapshotJson} is not null`,
+  }).from(wikiPresentationAccess).where(eq(wikiPresentationAccess.presentationId, id)).get();
 }
 export const presentationTokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 export function presentationIdForToken(token: string): string | null {

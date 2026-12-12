@@ -17,9 +17,11 @@ import type { usePresentationTextEditing } from "./use-presentation-text-editing
 import type { usePresentationViewSettings } from "./use-presentation-view-settings";
 
 export function usePresentationKeyboard({
-  drawTool, commandRoot, canvasRef, formatting, view, textEditing, commandsOpen, shortcutHelp, pendingElement, setPendingElement, placePending, viewportCenter,
+  exitFocus, boardKey, drawTool, commandRoot, canvasRef, formatting, view, textEditing, commandsOpen, shortcutHelp, pendingElement, setPendingElement, placePending, viewportCenter,
   canMutate, selectedRoots, selected, selectedLocked, selectedIds, setSelectedIds, elements, detail, dispatch, commitElements, executeCommand, setContextPosition, dragCancel: dragCancelRef, cancelledGesture: cancelledGestureRef, bridge,
 }: {
+  exitFocus?: () => void;
+  boardKey?: (event: KeyboardEvent) => boolean;
   drawTool: PresetGalleryEntry | null;
   commandRoot: RefObject<HTMLDivElement | null>;
   canvasRef: RefObject<HTMLDivElement | null>;
@@ -62,7 +64,9 @@ export function usePresentationKeyboard({
     // Only plain Mod+S saves: Mod+Shift+S stays strikethrough in the text editor.
     if (mod && key === "s" && !event.shiftKey && !event.altKey) { event.preventDefault(); executeCommand("save"); return; }
     if (!typing && textEditing.captureKey(event)) return;
+    if (!commandsOpen && !shortcutHelp && !pendingElement && boardKey?.(event)) return;
     if (typing || commandsOpen || shortcutHelp) return;
+    if (exitFocus && key === "escape" && !pendingElement && !dragCancelRef.current) { event.preventDefault(); exitFocus(); return; }
     if (pendingElement && (key === "escape" || key === "enter")) { event.preventDefault(); if (key === "escape") setPendingElement(null); else placePending(viewportCenter(), true); return; }
     // A focused button or link keeps its own Enter, Space and arrows; shortcuts, Delete and Escape stay the canvas's.
     if (scope.onControl && isControlKey(event)) return;

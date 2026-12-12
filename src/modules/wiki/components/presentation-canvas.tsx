@@ -12,6 +12,7 @@ import { PresentationShape } from "./presentation-shape";
 import { useTranslations } from "next-intl";
 import { PresentationRichText } from "./presentation-rich-text";
 import { PresentationContent, presentationTextStyle } from "./presentation-content";
+import { LiveAccountingChart } from "./presentation-workspace/integrations/accounting-chart";
 import { isTextHost, shapeShrinkScale, shapeTextBox, shapeTextContent, textBodyDefaults } from "../lib/presentation-text-host";
 import { textBoxCss } from "../lib/presentation-text-style";
 
@@ -35,6 +36,7 @@ export type PresentationNodeData = {
   onAdjust?: (id: string, patch: { adjust?: number; cornerRadius?: number; adjustments?: Record<string, number> }) => void;
   lookupElement?: (id: string) => PresentationElement | undefined;
   mediaUrl?: (id: string) => string;
+  accountingPresentationId?: string;
   hidden?: boolean;
   /** A frame the dragged selection would join if dropped now. */
   dropTarget?: boolean;
@@ -274,7 +276,10 @@ function ContentNode({ data, selected }: NodeProps<PresentationNode>) {
   return <div ref={ref} inert={data.hidden || undefined} style={data.ink ? { color: data.ink } : undefined} className={cn("h-full w-full", data.editable && "cursor-move active:cursor-grabbing", data.editable && selected && "ring-2 ring-indigo-500/60")}>
     <Resizer selected={Boolean(selected)} data={data} />
     <div className={data.editable ? "pointer-events-none h-full w-full" : "nodrag nopan nowheel h-full w-full"}>
-      <PresentationContent element={data.element} mediaUrl={data.mediaUrl} interactive={!data.editable} />
+      {data.element.type === "chart" && data.element.content.accounting && data.accountingPresentationId && !data.hidden
+        ? <LiveAccountingChart element={{ ...data.element, content: { ...data.element.content, accounting: data.element.content.accounting } }}
+            presentationId={data.accountingPresentationId} interactive={!data.editable} />
+        : <PresentationContent element={data.element} mediaUrl={data.mediaUrl} interactive={!data.editable} />}
     </div>
   </div>;
 }
@@ -322,6 +327,7 @@ export function elementsToNodes(
     hiddenIds?: Set<string>;
     animationMs?: number;
     mediaUrl?: (id: string) => string;
+    accountingPresentationId?: string;
     dropTargetId?: string | null;
     /** The presentation background, which text on the bare canvas reads against. */
     background?: string;
@@ -386,6 +392,7 @@ export function elementsToNodes(
         lookupElement: options.onLineEndDrop && options.selectedIds?.has(element.id) ? lookupElement : undefined,
         onResizeChange: options.onResizeChange,
         mediaUrl: options.mediaUrl,
+        accountingPresentationId: element.type === "chart" && element.content.accounting ? options.accountingPresentationId : undefined,
         hidden: options.hiddenIds?.has(element.id),
         dropTarget: options.dropTargetId === element.id || undefined,
         editing: isTextHost(element) && options.editingId === element.id,

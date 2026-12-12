@@ -1,6 +1,7 @@
 // Geometry edits on the presentation canvas: snapping, batched move/resize changes, and
 // rotating/scaling selections. Re-exported by presentation.ts.
 import { equalSpacing } from "./presentation-smart-guides";
+import { boardBranchIndex, isBoardTopic } from "./presentation-board";
 import { normalizeRotation, presentationCameraBounds, unionBounds } from "./presentation-geometry";
 import { isPresentationElementLocked, presentationAncestors, presentationDescendants } from "./presentation-hierarchy";
 import type { PresentationBounds, PresentationElement } from "./presentation-model";
@@ -191,7 +192,25 @@ export function applyGeometryChanges(
   if (!before || !after) return { elements, guides: [] };
 
   const affected = presentationDescendants(elements, new Set(moving.keys()));
+  const topicMovers = new Set(elements.filter(element => {
+    const change = byId.get(element.id);
+    return change && isBoardTopic(element) && !change.resizing && (change.x !== undefined || change.y !== undefined)
+      && (change.width ?? element.width) === element.width && (change.height ?? element.height) === element.height;
+  }).map(element => element.id));
+  const followers = new Map<string, string>();
+  if (topicMovers.size) {
+    const { topics, parents } = boardBranchIndex(elements);
+    for (const id of topics.keys()) {
+      if (affected.has(id) || isPresentationElementLocked(elements, id)) continue;
+      let parent = parents.get(id)?.id;
+      while (parent && !topicMovers.has(parent) && !affected.has(parent) && !isPresentationElementLocked(elements, parent)) {
+        parent = parents.get(parent)?.id;
+      }
+      if (parent && topicMovers.has(parent)) followers.set(id, parent);
+    }
+  }
   const targets = elements.filter((element) => !affected.has(element.id)
+    && !followers.has(element.id)
     && !(element.type === "shape" && element.content.connection)).map(presentationCameraBounds);
   const resizing = moving.size === 1 && ([...byId.values()].some((change) => change.resizing)
     || Math.abs(after.width - before.width) > 0.01 || Math.abs(after.height - before.height) > 0.01);
@@ -241,6 +260,16 @@ export function applyGeometryChanges(
       ...child, x: updated.x + (child.x - parent.x) * sx, y: updated.y + (child.y - parent.y) * sy,
       width: child.width * sx, height: child.height * sy,
     } : child);
+  }
+  if (followers.size) {
+    const old = new Map(elements.map(element => [element.id, element]));
+    const latest = new Map(nested.map(element => [element.id, element]));
+    nested = nested.map(element => {
+      const parent = followers.get(element.id);
+      if (!parent) return element;
+      const from = old.get(parent)!, to = latest.get(parent)!;
+      return from === to ? element : { ...element, x: element.x + to.x - from.x, y: element.y + to.y - from.y };
+    });
   }
   return { elements: nested, guides: snapped.guides };
 }

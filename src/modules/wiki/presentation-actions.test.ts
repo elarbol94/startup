@@ -11,13 +11,16 @@ vi.mock("@/db", async () => {
   const sqlite = new Database(":memory:");
   sqlite.pragma("foreign_keys = ON");
   sqlite.exec("CREATE TABLE user (id TEXT PRIMARY KEY, name TEXT, removedAt INTEGER); INSERT INTO user (id, name) VALUES ('author', 'Author')");
-  for (const file of ["0051_wiki_presentations.sql", "0052_wiki_presentation_history.sql", "0055_redundant_nebula.sql", "0060_live_collaboration.sql"]) {
+  for (const file of ["0051_wiki_presentations.sql", "0052_wiki_presentation_history.sql", "0055_redundant_nebula.sql", "0060_live_collaboration.sql", "0091_presentation_workshop.sql"]) {
     sqlite.exec(readFileSync(`drizzle/${file}`, "utf8"));
   }
   sqlite.exec("CREATE TABLE wiki_pages (id TEXT PRIMARY KEY, title TEXT NOT NULL, slug TEXT NOT NULL, content_json TEXT NOT NULL, document_engine TEXT NOT NULL DEFAULT 'tiptap', deleted_at INTEGER)");
   return { sqlite, db: drizzle(sqlite) };
 });
 
+import { createHash } from "node:crypto";
+import { namePresentationVersion, publishSelection } from "./presentation-workspace-actions";
+import { selectionSnapshot } from "./lib/presentation-selection-share";
 import { sqlite } from "@/db";
 import { acquirePresentationEditLease, createPresentation, releasePresentationEditLease, renamePresentation, restorePresentationRevision, savePresentation } from "./presentation-actions";
 import { requireUserOrThrow } from "@/lib/auth";
@@ -116,6 +119,31 @@ describe("presentation studio access and collaboration", () => {
     await expect(changePresentationStudio(id, { action: "public", enabled: true })).rejects.toThrow("access denied");
     await expect(changePresentationStudio(id, { action: "comment", body: "Unwanted" })).rejects.toThrow("access denied");
     expect(getPresentation(id, { id: "other" })?.title).toBe("Private");
+  });
+
+  it("freezes an explicitly reviewed selection, rejects stale content, and rotates back to full sharing", async () => {
+    const { id } = await createPresentation({ title: "Hidden title", templateId: "pitch" });
+    const deck = getPresentation(id, {id:"author"})!;
+    const item = deck.elements.find(e => e.type === "text")!;
+    const ids = [item.id];
+    const expected = selectionSnapshot(deck, ids, "Ideas")!;
+    expect(expected.elements).toHaveLength(1);
+    expect(expected.elements[0].parentId).toBeUndefined();
+    expect(expected.steps.every(s => !s.notes && s.elementId === item.id)).toBe(true);
+    const digest = createHash("sha256").update(JSON.stringify(expected)).digest("hex");
+    expect(await publishSelection(id, ids, "Ideas", "wrong")).toBeNull();
+    const token = (await publishSelection(id, ids, "Ideas", digest))!;
+    expect(publicPresentation(token)).toEqual(expected);
+    await namePresentationVersion(id, "Before review");
+    expect(revisions(id)[0]).toMatchObject({label:"Before review"});
+    await savePresentation({ id, elements: [], steps: [] });
+    expect(publicPresentation(token)).toEqual(expected);
+    expect(await publishSelection(id, ids, "Ideas", digest)).toBeNull();
+    const result = await changePresentationStudio(id, {action:"public",enabled:true});
+    expect(publicPresentation(token)).toBeNull();
+    expect(publicPresentation("token" in result ? result.token! : "")?.elements).toEqual([]);
+    vi.mocked(requireUserOrThrow).mockResolvedValue({ id:"other" } as Awaited<ReturnType<typeof requireUserOrThrow>>);
+    await expect(publishSelection(id, ids, "Ideas", digest)).rejects.toThrow("access denied");
   });
 
   it("creates revocable public links and does not serialize speaker notes", async () => {

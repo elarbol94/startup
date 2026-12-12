@@ -1,3 +1,4 @@
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { requireUser } from "@/lib/auth";
 import { getResearchNavigation } from "@/modules/wiki/research-queries";
@@ -6,6 +7,7 @@ import { ResearchSidebar } from "@/modules/wiki/components/research-sidebar";
 export const instant = false;
 
 async function AuthenticatedResearchSidebar() {
+  await connection();
   const currentUser = await requireUser();
   const navigation = getResearchNavigation(currentUser.id);
   return <ResearchSidebar {...navigation} />;

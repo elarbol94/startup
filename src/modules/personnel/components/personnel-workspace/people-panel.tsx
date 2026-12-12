@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Plus, Save } from "lucide-react";
 import { UserIdentity } from "@/components/user-identity";
 import { PersonSelect } from "@/components/person-select";
@@ -14,8 +14,10 @@ import { upsertEmployeePlan } from "../../actions";
 import { Field, Panel, PanelHeader, Pill, selectClassName } from "./personnel-ui";
 import { employmentLabel, employmentLabels, euro, money, type PanelProps } from "./personnel-utils";
 
-export function PeoplePanel({ initialOpen = false, data, t, locale, pending, run }: PanelProps & { initialOpen?: boolean }) {
+export function PeoplePanel({ initialOpen = false, employeeId, data, t, locale, pending, run }: PanelProps & { initialOpen?: boolean; employeeId?: string }) {
   const [open, setOpen] = useState(initialOpen);
+  const selected = useRef<HTMLLIElement>(null);
+  useEffect(() => { selected.current?.scrollIntoView({ block: "nearest" }); }, [employeeId]);
   const today = localDateInZone(new Date(), "Europe/Vienna");
   return <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[0.8fr_1.2fr]">
     <Panel>
@@ -75,7 +77,7 @@ export function PeoplePanel({ initialOpen = false, data, t, locale, pending, run
     <Panel>
       <PanelHeader title={t.people} meta={data.people.length} />
       {data.people.length ? <ul className="divide-y divide-line-soft">
-        {data.people.map((person) => <li key={person.id} className="grid items-center gap-x-4 gap-y-1.5 px-[18px] py-[11px] text-[13.5px] transition-colors hover:bg-accent sm:grid-cols-[minmax(0,1fr)_auto_auto]">
+        {data.people.map((person) => <li key={person.id} ref={person.id === employeeId ? selected : undefined} aria-current={person.id === employeeId || undefined} className="grid items-center gap-x-4 gap-y-1.5 px-[18px] py-[11px] text-[13.5px] transition-colors hover:bg-accent aria-current:bg-brand-soft sm:grid-cols-[minmax(0,1fr)_auto_auto]">
           <div className="min-w-0">
             <p className="truncate font-medium"><UserIdentity userId={person.userId} name={person.name} /></p>
             <p className="truncate text-xs text-muted-foreground">{person.personnelNumber || "—"} · {person.collectiveAgreement || t.noCollectiveAgreement}</p>

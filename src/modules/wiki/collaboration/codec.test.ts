@@ -139,3 +139,25 @@ describe("text inside shapes", () => {
     expect(result.text).toBeUndefined(); expect(result.runs).toBeUndefined();
   });
 });
+
+it.each([5,10,20])("converges after %i disconnected editors change independent notes on a 500-object board", count => {
+  const base = new Y.Doc();
+  const elements = Array.from({length:500}, (_, i) => ({...deck.elements[0], id:"note-"+i, x:(i%25)*250, y:Math.floor(i/25)*150}));
+  patchPresentation(base, empty, {...deck, elements});
+  const vector = Y.encodeStateVector(base);
+  const clients = Array.from({length:count}, () => clone(base));
+  const edits = clients.map((doc, editor) => {
+    const before = presentationJSON(doc);
+    patchPresentation(doc, before, {...before, elements:before.elements.map((element,i) =>
+      i === editor && element.type === "text" ? {...element, content:{...element.content, text:"Idea "+editor, runs:undefined}} : element)});
+    return Y.encodeStateAsUpdate(doc, vector);
+  });
+  for (const [i, doc] of clients.entries()) {
+    for (const update of i%2 ? [...edits].reverse() : edits) Y.applyUpdate(doc,update,REMOTE);
+    const snapshot = presentationJSON(doc);
+    expect(snapshot.elements).toHaveLength(500);
+    expect(snapshot.elements.slice(0,count).map(e => e.type === "text" && e.content.text)).toEqual(clients.map((_,j) => "Idea "+j));
+    doc.destroy();
+  }
+  base.destroy();
+}, 30000);

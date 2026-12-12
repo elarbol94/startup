@@ -8,6 +8,7 @@ export const wikiPresentationAccess = sqliteTable("wiki_presentation_access", {
   restricted: integer("restricted", { mode: "boolean" }).notNull().default(false),
   coediting: integer("coediting", { mode: "boolean" }).notNull().default(false),
   publicTokenHash: text("public_token_hash").unique(),
+  publicSnapshotJson: text("public_snapshot_json"),
 });
 
 export const wikiPresentationMembers = sqliteTable("wiki_presentation_members", {
@@ -69,6 +70,7 @@ export const wikiPresentationRevisions = sqliteTable(
     title: text("title").notNull(),
     elementsJson: text("elements_json").notNull(),
     pathJson: text("path_json").notNull(),
+    label: text("label"),
     createdBy: text("created_by").notNull().references(() => user.id),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull().$defaultFn(() => new Date()),
   },

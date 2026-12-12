@@ -10,6 +10,83 @@ uploaded video and audio. The editor, player, previews and PDF export share the
 stored content model. Internal editing and live following require sign-in;
 owners can explicitly publish a separate read-only link or website embed.
 
+## From brainstorming to presenting
+
+Choose **New → Blank or template → Start a blank board** or switch an existing
+presentation to **Brainstorm**. **Design** brings back the formatting ribbon.
+Both modes edit the same document. **Present** saves first and launches the player.
+
+* Double-click empty space for a sticky note, paste lines of text as individual
+  cards, or add a topic. For topics, Tab adds a child and Enter adds a sibling.
+  Shift+Enter stays in the text. Drag a topic to move its branch, collapse it
+  to hide descendants in Brainstorm, or use the branch menu to change its parent.
+  Drag the plus handle to another object to connect them.
+* Arrange selected objects as a grid, mind map, tree, process, timeline, circle
+  or Kanban columns. Generate a path to start with an overview and then visit
+  selected objects in order. Regenerating replaces generated stops and preserves
+  manually authored stops. Boards and paths are each limited to 500 items.
+* Search across pages and bookmark objects on this device. Focus mode hides the
+  editor panels and ribbon. Escape returns to the editor. Preview steps through
+  the path, flags possible text overflow and checks images and media metadata.
+  A successful check does not guarantee playback on a disconnected device.
+* In the player, jump directly to a stop and use the return arrow to resume the
+  prior thread. Pen and highlighter marks are local to the presenter’s screen.
+  They clear on a stop change. Screen sharing includes them, live camera following
+  does not. Escape puts the pen down before leaving the presentation.
+
+### Workshops
+
+Open **Workshop** in the editor or player. Editors can run the countdown, open a
+private idea round, reveal it to participants, set the dot budget, and publish
+totals. Revealed ideas can be copied into the editor as sticky notes in one undoable
+edit. Signed-in viewers with presentation access can participate from the player
+or follower view, including on a phone. Private entries are visible to their
+authors until reveal. Questions and feedback are separate from canvas comments.
+The server stores workshop activity independently of the canvas, so restoring a
+presentation version leaves the workshop intact. Public links do not grant participation.
+
+### Sharing and recovery
+
+**File → Versions** saves a named checkpoint after the current edits have synced.
+Named versions stay available alongside the 30 most recent revisions.
+Owners can use **Preview** to inspect and publish a fixed copy of selected objects.
+Select each object to include, even inside groups. This mode removes speaker notes,
+links and document references. It excludes unselected objects and blocks live
+accounting charts. Selected media are shared as original files, including content
+outside a visible crop. Anyone with the URL can view this copy. A changed selection
+must be previewed again. The link replaces the prior public URL. Use **Share** to
+revoke it or to publish the entire current presentation instead.
+
+During a connection loss, keep the editor open for local edits and reconnection.
+**Offline editing and recovery** downloads a private JSON backup or a standalone
+HTML worksheet for editing text without the server. Save the worksheet to JSON
+before closing it. Reopen the original board, choose that file and confirm replacement.
+Changed text loses inline formatting. The backup includes notes and references
+to media, so keep it private. Files must be at most 20 MB and any media they
+reference must still be on the board. Restoring replaces the shared document,
+including intervening edits. Save a version first when working with others.
+
+### Platform connections and assistant
+
+Use **Connect with the platform** to create a task from an idea or a project with
+tasks from grouped ideas. Check the titles, owner and dates before creation. A
+canvas undo removes a link, while the actual project and tasks remain. Other
+links can point to documents, meetings, approved decisions and personnel records.
+Accounting charts load finalized figures on demand for authorized viewers in the
+editor and internal player. Shared copies and exports omit the live figures.
+
+**Assistant** offers grouping, mind maps, summaries, assumptions, outlines,
+speaker notes, pitch feedback and executive summaries. The default local rules
+work without a provider. The optional OpenAI request needs server-side
+`OPENAI_API_KEY` and explicit consent for each request. Set
+`OPENAI_PRESENTATIONS_MODEL` in the server environment to override
+`OPENAI_CALENDAR_MODEL` and the application default. The request uses the
+description and the listed text excerpts, up to 12 sources of 900 characters
+each. Review a proposal before applying it. Undo reverts the entire application.
+
+Apply migration `0091_presentation_workshop.sql` before serving this version.
+It adds workshop tables, named revision labels and fixed public snapshots.
+
 ## Comments
 
 **Tools → Comments** lists canvas and object feedback together. Select **Only

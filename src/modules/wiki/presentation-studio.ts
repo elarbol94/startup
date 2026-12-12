@@ -58,7 +58,7 @@ export async function getPresentationStudio(id: string) {
   const comments = db.select({ id: wikiPresentationComments.id, elementId: wikiPresentationComments.elementId, body: wikiPresentationComments.body, resolved: wikiPresentationComments.resolved, author: user.name, authorId: wikiPresentationComments.authorId }).from(wikiPresentationComments).innerJoin(user, eq(user.id, wikiPresentationComments.authorId)).where(eq(wikiPresentationComments.presentationId, id)).orderBy(desc(wikiPresentationComments.createdAt)).limit(200).all();
   const library = db.select().from(wikiPresentationLibrary).orderBy(desc(wikiPresentationLibrary.createdAt)).limit(100).all().map((entry) => ({ id: entry.id, name: entry.name, createdBy: entry.createdBy, kind: entry.kind, removable: entry.createdBy === viewer.id || viewer.role === "admin", theme: entry.kind === "theme" ? presentationThemeSchema.parse(JSON.parse(entry.documentJson)) : undefined }));
   const assets = db.select().from(attachments).orderBy(desc(attachments.createdAt)).all().filter((entry) => entry.mimeType.startsWith("image/") && canUseAttachment(entry, viewer)).slice(0, 200).map((entry) => ({ id: entry.id, name: entry.fileName, uploadedBy: entry.uploadedBy }));
-  return { role, access: { restricted: access?.restricted ?? false, coediting: access?.coediting ?? false, publicEnabled: Boolean(access?.publicTokenHash) }, members, users, comments: comments.map(({ authorId, ...comment }) => ({ ...comment, authorId, canManage: role !== "view" && authorId === viewer.id })), library, assets };
+  return { role, access: { restricted: access?.restricted ?? false, coediting: access?.coediting ?? false, publicEnabled: Boolean(access?.publicTokenHash), sharedSelection: Boolean(access?.hasSelection) }, members, users, comments: comments.map(({ authorId, ...comment }) => ({ ...comment, authorId, canManage: role !== "view" && authorId === viewer.id })), library, assets };
 }
 
 export async function changePresentationStudio(id: string, input: unknown) {
@@ -71,7 +71,7 @@ export async function changePresentationStudio(id: string, input: unknown) {
   } else if (data.action === "public") {
     const token = data.enabled ? randomBytes(32).toString("hex") : null;
     const publicTokenHash = token ? presentationTokenHash(token) : null;
-    db.insert(wikiPresentationAccess).values({ presentationId: id, publicTokenHash }).onConflictDoUpdate({ target: wikiPresentationAccess.presentationId, set: { publicTokenHash } }).run();
+    db.insert(wikiPresentationAccess).values({ presentationId: id, publicTokenHash }).onConflictDoUpdate({ target: wikiPresentationAccess.presentationId, set: { publicTokenHash, publicSnapshotJson: null } }).run();
     return { token };
   } else if (data.action === "member") {
     if (data.role !== "remove" && !db.select({ id: user.id }).from(user).where(and(eq(user.id, data.userId), isNull(user.removedAt))).get()) throw new Error("Unknown user");

@@ -9,10 +9,11 @@ import { z } from "zod";
 import { asc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
-import { projectColumns, projectDependencies, projects, tasks, user } from "@/db/schema";
+import { projects, tasks, user } from "@/db/schema";
 import { requireUserOrThrow } from "@/lib/auth";
 import { inferScheduleEditOperation } from "@/modules/projects/schedule";
 import { SORT_GAP, syncProjectBounds } from "./task-sync";
+import { createProjectInTransaction, defaultProjectColumnNames } from "./project-create";
 import {
   cascadeProjectSuccessors,
   deleteProjectRows,
@@ -180,42 +181,14 @@ export async function upsertProject(
     .filter((name) => name.length > 0);
   if (columnNames.length === 0) throw new Error("A project needs at least one column");
 
-  const row = db.transaction((tx) => {
-    const created = tx
-      .insert(projects)
-      .values({
-        name: data.name,
-        description: data.description,
-        color: data.color,
-        managerId: data.managerId,
-        plannedStartDate: data.plannedStartDate,
-        targetEndDate: data.targetEndDate,
-        createdBy: actor.id,
-      })
-      .returning({ id: projects.id })
-      .get();
-
-    if (predecessor) {
-      tx.insert(projectDependencies).values({
-        predecessorType: predecessor.type,
-        predecessorId: predecessor.id,
-        successorProjectId: created.id,
-      }).run();
-    }
-
-    tx.insert(projectColumns)
-      .values(
-        columnNames.map((name, index) => ({
-          projectId: created.id,
-          name,
-          sortOrder: (index + 1) * SORT_GAP,
-          isCompleted: index === columnNames.length - 1,
-          workflowStage: index === 0 ? "todo" as const : "in_progress" as const,
-        })),
-      )
-      .run();
-    return created;
-  });
+  const row = db.transaction((tx) => createProjectInTransaction(tx, {
+    name: data.name,
+    description: data.description,
+    color: data.color,
+    managerId: data.managerId,
+    plannedStartDate: data.plannedStartDate,
+    targetEndDate: data.targetEndDate,
+  }, columnNames, actor.id, predecessor));
 
   if (predecessor) cascadeProjectSuccessors(predecessor.type, predecessor.id);
 
@@ -224,18 +197,6 @@ export async function upsertProject(
 }
 
 const projectColumnNamesSchema = z.array(z.string().max(100)).max(10);
-
-/** Default board columns in the requesting user's language. */
-async function defaultProjectColumnNames(): Promise<string[]> {
-  try {
-    const { getTranslations } = await import("next-intl/server");
-    const t = await getTranslations("projects");
-    return [t("colOpen"), t("colInProgress"), t("colDone")];
-  } catch {
-    // Outside a request (scripts, tests) there is no locale; use the primary UI language.
-    return ["Offen", "In Arbeit", "Erledigt"];
-  }
-}
 
 const projectIdSchema = z.string().min(1).max(128);
 

@@ -56,7 +56,9 @@ export async function seedPresentation(page: Page, withMedia = false, authentica
   const patched = await page.request.patch(`/api/wiki/presentations/${id}`, { data: { ...source, elements: customElements ?? [...elements, ...media], steps: options.steps ?? [{ id: "s1", elementId: "frame" }], settings: { ...source.settings, ...options.settings }, expectedUpdatedAt: source.updatedAt, sessionId: "interaction-fixture" } });
   expect(patched.ok(), await patched.text()).toBe(true);
   await page.goto(`/wiki/presentations/${id}`);
-  await expect(page.getByRole("button", { name: "Text", exact: true })).toBeEnabled();
+  const addText = page.getByRole("button", { name: "Text", exact: true });
+  if (customElements?.length === 500) await expect(addText).toBeDisabled();
+  else await expect(addText).toBeEnabled();
   const waitFor = options.waitFor === undefined ? "a" : options.waitFor;
   if (waitFor) await expect(page.locator(`.react-flow__node[data-id="${waitFor}"]`)).toBeVisible();
   return id as string;

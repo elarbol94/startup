@@ -18,14 +18,14 @@ import { MeetingHeader } from "./meeting-detail/meeting-header";
 import { useMeetingAction } from "./meeting-ui";
 import type { MeetingFormOptions } from "./new-meeting-dialog";
 
-export function MeetingDetail({ detail, options, viewerId }: { detail: Detail; options: MeetingFormOptions; viewerId: string }) {
+export function MeetingDetail({ detail, options, viewerId, decisionKey }: { detail: Detail; options: MeetingFormOptions; viewerId: string; decisionKey?: string }) {
   const t = useTranslations("meetings");
   const router = useRouter();
   const { pending, run } = useMeetingAction();
   const [confirmElement, confirm] = useConfirm();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // Chosen once: a protocol arriving through a refresh must not switch the tab away.
-  const [tab, setTab] = useState(() => detail.currentProtocol ? "protocol" : "recordings");
+  const [tab, setTab] = useState(() => detail.currentProtocol || decisionKey ? "protocol" : "recordings");
   const meeting = detail.meeting;
   const working = meeting.status === "processing" || detail.uploads.some((upload) => upload.state !== "aborted")
     || detail.jobs.some((job) => job.status === "queued" || job.status === "running");
@@ -59,7 +59,7 @@ export function MeetingDetail({ detail, options, viewerId }: { detail: Detail; o
           <TabsTrigger value="transcript">{t("tabs.transcript")}</TabsTrigger>
           <TabsTrigger value="recordings">{t("tabs.recordings")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="protocol" className="px-[18px] py-4"><ProtocolPanel detail={detail} options={options} /></TabsContent>
+        <TabsContent value="protocol" className="px-[18px] py-4"><ProtocolPanel detail={detail} options={options} decisionKey={decisionKey} /></TabsContent>
         <TabsContent value="transcript" className="px-[18px] py-4"><TranscriptPanel detail={detail} /></TabsContent>
         <TabsContent value="recordings" className="px-[18px] py-4"><RecordingsPanel detail={detail} /></TabsContent>
       </Tabs>

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, or, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { user, wikiPresentationLiveSessions, wikiPresentationRevisions, wikiPresentations } from "@/db/schema";
 import { withoutPresentationSources } from "./lib/presentation-source";
@@ -66,23 +66,26 @@ export function getPresentation(id: string, viewer: { id: string; role?: string 
 export type PresentationRecord = NonNullable<ReturnType<typeof getPresentation>>;
 
 /**
- * The same window the page history shows: the newest 30 snapshots. Older ones stay in the
- * table — nothing prunes them — they are simply out of reach of the list.
+ * Keep named versions available even after automatic saves push them out of the recent list.
  */
 export function listPresentationRevisions(presentationId: string, viewer: { id: string; role?: string | null }) {
   requirePresentationAccess(presentationId, viewer, "edit");
+  const recent = db.select({ id: wikiPresentationRevisions.id }).from(wikiPresentationRevisions)
+    .where(eq(wikiPresentationRevisions.presentationId, presentationId))
+    .orderBy(desc(wikiPresentationRevisions.createdAt)).limit(30);
   return db
     .select({
       id: wikiPresentationRevisions.id,
+      label: wikiPresentationRevisions.label,
       createdAt: wikiPresentationRevisions.createdAt,
       createdBy: wikiPresentationRevisions.createdBy,
       createdByName: user.name,
     })
     .from(wikiPresentationRevisions)
     .innerJoin(user, eq(wikiPresentationRevisions.createdBy, user.id))
-    .where(eq(wikiPresentationRevisions.presentationId, presentationId))
+    .where(and(eq(wikiPresentationRevisions.presentationId, presentationId),
+      or(isNotNull(wikiPresentationRevisions.label), inArray(wikiPresentationRevisions.id, recent))))
     .orderBy(desc(wikiPresentationRevisions.createdAt))
-    .limit(30)
     .all()
     .map((row) => ({ ...row, createdAt: row.createdAt.getTime() }));
 }

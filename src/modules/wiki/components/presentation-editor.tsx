@@ -85,6 +85,10 @@ import { WikiImportDialog } from "./presentation-editor/wiki-import-dialog";
 import { PresentationDetailBadges } from "./presentation-detail-badges";
 import { usePresentationLeave } from "./presentation-editor/use-presentation-leave";
 import { usePresentationRestore } from "./presentation-editor/use-presentation-restore";
+import { useBoardTools } from "./presentation-workspace/board";
+import { WorkspaceTools, ExitFocus } from "./presentation-workspace/tools";
+import { ConnectorHandle } from "./presentation-workspace/connector";
+import type { WorkspaceProps } from "./presentation-workspace/types";
 import { PresentationHistoryPanel } from "./presentation-editor/presentation-history-panel";
 import { usePresentationDrag } from "./presentation-editor/use-presentation-drag";
 import { usePresentationSelectionTransforms } from "./presentation-editor/use-presentation-selection-transforms";
@@ -286,16 +290,6 @@ function Editor({
   const { previewGuides, dragPreview, onNodesChange, duplicateDrag } = usePresentationDrag({
     elements, selectedIds, selectedSet, setSelectedIds, disabled, isMac, reactFlow, t, dispatch, endGesture, snapOptions, clickSelection, dragCancel, cancelledGesture, marqueeBase, axisDrag,
   });
-  const nodes = useMemo(
-    () => elementsToNodes(dragPreview ? [...detail.elements, ...dragPreview] : detail.elements, { editable: !disabled, selectedIds: dragPreview ? new Set(dragPreview.filter(e => !dragPreview.some(p => p.id === e.parentId)).map(e => e.id)) : selectedSet, onTextChange,
-      onRichTextChange, onLineEndDrop, onAdjust, onResizeChange, editingId: textEditing.editingId, deferredId: textEditing.deferredId, onEditingChange: textEditing.onEditingChange, onTextEditorReady,
-      onGestureStart: startGesture, onGestureEnd: endGesture, dropTargetId, background: presentationSurface(background) }).map(node => {
-      const collaborators = collaboratorPresence?.filter(person => person.selectedIds?.includes(node.id)) ?? [];
-      return collaborators.length ? { ...node, style: { ...node.style, outline: `2px solid ${userIdentityColor(collaborators[0].userId)}`, outlineOffset: 3 }, ariaLabel: collaborators.map(person => person.name).join(", ") } : node;
-    }),
-    [detail.elements, dragPreview, selectedSet, onTextChange, disabled, startGesture, endGesture, collaboratorPresence, onRichTextChange, onLineEndDrop, onAdjust, onResizeChange, dropTargetId, textEditing.editingId, textEditing.deferredId, textEditing.onEditingChange, onTextEditorReady, background],
-  );
-
   const { rotateSelection, startScale, scaleSelection } = usePresentationSelectionTransforms({ commitElements, selectedSet, bridge });
 
   const { pendingElement, setPendingElement, viewportCenter, addElement, placePending } = usePresentationPlacement({
@@ -333,6 +327,47 @@ function Editor({
   const { updateStepDuration, addStep, updateStepNotes, sensors, onStepDragEnd } = usePresentationSteps({ commitSteps, selected, stepCount: steps.length, disabled, readOnly, setActiveStepId });
 
   const { listHref, presentHref, printHref, flushThen, leaveVia, auxFlush } = usePresentationLeave({ flush, presentationId: presentation.id, router, sessionId, t, paused });
+
+  const [brainstorm, setBrainstorm] = useState(navigationQuery.get("mode") === "brainstorm");
+  const [focus, setFocus] = useState(false);
+  function changeMode(active: boolean) {
+    if (active === brainstorm) return;
+    setPendingElement(null);
+    setDrawTool(null);
+    setBrainstorm(active);
+    if (active) { setPathOpen(false); setActivePanel(null); }
+    const url = new URL(location.href);
+    if (active) url.searchParams.set("mode", "brainstorm"); else url.searchParams.delete("mode");
+    window.history.replaceState(null, "", url);
+  }
+
+  const workspace: WorkspaceProps = {
+    presentation, canvas, sceneId: detail.sceneId, selectedIds, disabled, dispatch, setSelectedIds, viewportCenter, flush,
+    focusBounds: bounds => requestAnimationFrame(() => { void reactFlow.fitBounds(bounds, { padding: .18, duration: CAMERA_DURATION }); }),
+    revealAtZoom: reveal,
+    getCanvas: () => canvasRef.current,
+    reveal: element => {
+      // A search result may be inside a collapsed branch. Show it without changing the saved branch.
+      if (board.hiddenIds.has(element.id)) changeMode(false);
+      detail.reveal(element.id);
+      setSelectedIds([element.id]);
+      flyTo(element);
+    },
+    showPath: () => setPathOpen(true),
+    editText: id => requestAnimationFrame(() => textEditing.startEditing(id)),
+  };
+  const board = useBoardTools(workspace, brainstorm);
+  const hidden = board.hiddenIds;
+  const visibleElements = useMemo(() => brainstorm && hidden.size ? detail.elements.filter(e => !hidden.has(e.id)) : detail.elements, [brainstorm, hidden, detail.elements]);
+  const nodes = useMemo(
+    () => elementsToNodes(dragPreview ? [...visibleElements, ...dragPreview] : visibleElements, { accountingPresentationId: presentation.id, editable: !disabled, selectedIds: dragPreview ? new Set(dragPreview.filter(e => !dragPreview.some(p => p.id === e.parentId)).map(e => e.id)) : selectedSet, onTextChange,
+      onRichTextChange, onLineEndDrop, onAdjust, onResizeChange, editingId: textEditing.editingId, deferredId: textEditing.deferredId, onEditingChange: textEditing.onEditingChange, onTextEditorReady,
+      onGestureStart: startGesture, onGestureEnd: endGesture, dropTargetId, background: presentationSurface(background) }).map(node => {
+      const collaborators = collaboratorPresence?.filter(person => person.selectedIds?.includes(node.id)) ?? [];
+      return collaborators.length ? { ...node, style: { ...node.style, outline: `2px solid ${userIdentityColor(collaborators[0].userId)}`, outlineOffset: 3 }, ariaLabel: collaborators.map(person => person.name).join(", ") } : node;
+    }),
+    [presentation.id, visibleElements, dragPreview, selectedSet, onTextChange, disabled, startGesture, endGesture, collaboratorPresence, onRichTextChange, onLineEndDrop, onAdjust, onResizeChange, dropTargetId, textEditing.editingId, textEditing.deferredId, textEditing.onEditingChange, onTextEditorReady, background],
+  );
 
   const libraryPanel = (          <PresentationLibraryPanel section={activePanel === "assets" ? "assets" : activePanel === "comments" ? "comments" : "design"} id={presentation.id} selectedId={selected?.id} canEdit={canEdit && !disabled} onSelect={(id) => { setSelectedIds([id]); const element = elements.find((element) => element.id === id); if (element) flyTo(element); }} flush={flush}
             onTheme={(theme) => { commitElements((current) => current.map((element) => element.type === "text" ? { ...element, content: { ...element.content, color: theme.foreground, font: theme.font } } : element.type === "frame" ? { ...element, content: { ...element.content, color: theme.accent } } : element)); dispatch({ type: "touch", background: theme.background }); }}
@@ -393,18 +428,19 @@ function Editor({
   });
   const clipboard = usePresentationClipboard({
     selection, selectedIds, canMutate, elements, sceneId: detail.sceneId, disabled, contextPosition, reactFlow, viewportCenter,
-    presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef,
+    presentation, dispatch, setSelectedIds, deleteSelection, latest, t, commandRoot, canvasRef, pasteLines: brainstorm ? board.pasteLines : undefined,
   });
   const placementFocus = usePlacementFocus(canvasRef, Boolean(pendingElement));
   const { commands, commandText, executeCommand, showMenuCommand } = usePresentationCommands({
     t, studio, tDetails, interact, disabled, elements, settings, canvas, selection, selectedIds, selected, selectedSet, selectedRoots, canMutate, uploading, restoring,
     insertion: { ...insertion, addFrame }, addNestedFrame, nestedFrameDisabled, setGalleryOpen, setInsertPicker, imageInputRef, mediaInputRef, selectionEdits, selectionCommands, clipboard, formatClipboard, dispatch, undo, reactFlow,
-    panels, flush, flushThen, printHref, presentationId: presentation.id, setWorkspaceDialog, openHistory, detail, setWikiImportOpen, miniMapVisible, setMiniMapVisible,
+    panels, flush, flushThen, printHref, presentationId: presentation.id, setWorkspaceDialog, openHistory, detail: { ...detail, elements: visibleElements }, setWikiImportOpen, miniMapVisible, setMiniMapVisible,
     setSelectedIds, arrangementDisabled, connectSelection, updateElement, setShortcutHelp, formatting, view, setGridDialog,
   });
   usePresentationKeyboard({
+    exitFocus: focus ? () => setFocus(false) : undefined, boardKey: brainstorm ? board.handleKey : undefined,
     drawTool, commandRoot, canvasRef, formatting, view, textEditing, commandsOpen, shortcutHelp, pendingElement, setPendingElement, placePending, viewportCenter,
-    canMutate, selectedRoots, selected, selectedLocked, selectedIds, setSelectedIds, elements, detail, dispatch, commitElements, executeCommand, setContextPosition, dragCancel, cancelledGesture, bridge,
+    canMutate, selectedRoots, selected, selectedLocked, selectedIds, setSelectedIds, elements, detail: { ...detail, elements: visibleElements }, dispatch, commitElements, executeCommand, setContextPosition, dragCancel, cancelledGesture, bridge,
   });
   const ribbonModel: RibbonModel = {
     state: ribbon, commands, run: executeCommand, shortcuts: shortcutLabels, disabled, insertDisabled: disabled || elements.length >= 500, uploading,
@@ -444,7 +480,7 @@ function Editor({
     onOpenPane: (group) => { formatting.openPane(group); requestProperties(group === "shape" ? "fill" : "text"); },
   };
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="presentation-editor" data-presentation-workspace data-wiki-command-scope ref={commandRoot} tabIndex={-1}
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col" data-testid="presentation-editor" data-presentation-workspace data-wiki-command-scope ref={commandRoot}
       onPointerDownCapture={event => { if (commandRoot.current?.contains(event.target as Node) && !(event.target as HTMLElement).closest('button, a, input, textarea, select, [contenteditable=true]')) (canvasRef.current?.contains(event.target as Node) ? canvasRef.current : commandRoot.current)?.focus({ preventScroll: true }); }}>
       {commandsOpen && <EditorCommandSearch shortcutLabels={shortcutLabels} title={commandText} description={t("presentations.commands.description")} commands={commands}
         onClose={() => { flushSync(() => setCommandsOpen(false)); restoreCommandFocus(); }}
@@ -452,7 +488,11 @@ function Editor({
       <PresentationShortcutHelp open={shortcutHelp} onOpenChange={setShortcutHelp} title={interact("shortcutHelp")} help={interact("gestureHelp")} commands={commands} shortcutLabels={shortcutLabels} />
       <InsertPickerDialog insertPicker={insertPicker} setInsertPicker={setInsertPicker} placementFocus={placementFocus} addShape={addShape} addStudioElement={addStudioElement} t={t} interact={interact} />
       {collaboration && <CollaborationStatus provider={collaboration} className="sr-only" />}
-      <Held held={canvas.gestureActive}><PresentationRibbon model={ribbonModel} /></Held>
+      {focus ? <div className="flex items-center justify-end gap-2 p-1 text-xs"><PresentationSaveIndicator state={saveState} /><ExitFocus exit={() => setFocus(false)} /></div> :
+        <Held held={canvas.gestureActive}><PresentationRibbon model={ribbonModel} board={brainstorm ? board.toolbar : undefined}
+          tools={<WorkspaceTools workspace={workspace} brainstorm={brainstorm} focus={() => { canvasRef.current?.focus(); setFocus(true); }}
+            present={() => flushThen(steps.length ? presentHref : presentHref + "?mode=free", false)}
+            change={changeMode} />} /></Held>}
       {collaboration && <PresentationRecoveryNotice collaboration={collaboration} />}
       <input ref={mediaInputRef} aria-label={studio("uploadMedia")} hidden type="file" accept="video/mp4,video/webm,audio/mpeg,audio/mp4,audio/ogg,audio/wav" onChange={(event) => { const file = event.target.files?.[0]; if (file) void uploadMedia(file); event.target.value = ""; }} />
       <input ref={imageInputRef} aria-label={t("presentations.uploadImage")} hidden type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml"
@@ -477,7 +517,7 @@ function Editor({
       )}
 
       <div className="flex min-h-0 flex-1">
-        <WorkspacePanel title={t("presentations.path")} open={pathOpen} onClose={() => setPathOpen(false)} side="left" narrow className="h-full max-h-full overflow-y-auto"><fieldset disabled={disabled} className="min-w-0"><Held held={canvas.gestureActive}>{pathPanel}</Held></fieldset></WorkspacePanel>
+        <WorkspacePanel title={t("presentations.path")} open={!focus && pathOpen} onClose={() => setPathOpen(false)} side="left" narrow className="h-full max-h-full overflow-y-auto"><fieldset disabled={disabled} className="min-w-0"><Held held={canvas.gestureActive}>{pathPanel}</Held></fieldset></WorkspacePanel>
         {/* The detail page breadcrumb sits above the canvas, never over the slide being edited. */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <DetailSceneBar trail={detail.trail} onShow={detail.show} onClose={detail.close} onImport={() => setWikiImportOpen(true)} disabled={disabled} />
@@ -489,7 +529,7 @@ function Editor({
           onMouseDownCapture={textEditing.onEditingMouseDown}
           onDoubleClick={event => {
             if (!pendingElement && !disabled && elements.length < 500) {
-              textEditing.onCanvasDoubleClick(event, () => addTextAt(reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY })));
+              textEditing.onCanvasDoubleClick(event, () => (brainstorm ? board.addCard : addTextAt)(reactFlow.screenToFlowPosition({ x: event.clientX, y: event.clientY })));
             }
           }}
           onContextMenu={event => { if ((event.target as HTMLElement).closest("input, textarea, [contenteditable=true]")) return; event.preventDefault(); const node = (event.target as HTMLElement).closest<HTMLElement>(".react-flow__node"); if (node?.dataset.id) { const id = node.dataset.id; if (!selectionPath(elements, id).some(level => selectedIds.includes(level))) setSelectedIds([selectionTargetId(elements, id, selectedIds)]); } else clickSelection.onPaneContextMenu(event); setContextPosition({ x: event.clientX, y: event.clientY }); }}>
@@ -500,7 +540,7 @@ function Editor({
           <Maximize2 className="size-3.5" />{t("presentations.overview")}
         </Button>
 </div>
-          {selected && isTextHost(selected) && !disabled && !selectedLocked && !pendingElement && !drawTool && !contextPosition && formatting.format && (
+          {!focus && !brainstorm && selected && isTextHost(selected) && !disabled && !selectedLocked && !pendingElement && !drawTool && !contextPosition && formatting.format && (
             <FloatingTextToolbar key={`${selected.id}:${textEditing.editingId ?? "selected"}`} element={selected} format={formatting.format}
               canvasRef={canvasRef} updateText={formatting.updateTexts} onMore={() => requestProperties("text")} />
           )}
@@ -555,8 +595,10 @@ function Editor({
             {/* React Flow insets panels by 15 px; past the vertical ruler when it shows. */}
             <Controls position="bottom-left" showInteractive={false} style={settings.ruler ? { marginLeft: RULER_SIZE + 15 } : undefined} />
             {elements.length > 0 && miniMapVisible && <PresentationMiniMap label={interact("minimapLabel")} />}
+            {brainstorm && !disabled && selected && !textEditing.editingId && !hidden.has(selected.id) &&
+              <ViewportPortal><ConnectorHandle from={selected} connect={board.connect} /></ViewportPortal>}
             <SnapGuides guides={dragPreview ? previewGuides : guides} />
-            <PresentationDetailBadges elements={detail.elements} frameByBox={detail.frameByBox} onOpen={detail.open} showFor={badgeIds} onHover={hoverBadge}
+            <PresentationDetailBadges elements={visibleElements} frameByBox={detail.frameByBox} onOpen={detail.open} showFor={badgeIds} onHover={hoverBadge}
               createFor={selected && detail.canCreate(selected.id) && !dragPreview && !(selected.type === "shape" && selected.content.connection) && detail.sceneId !== selected.id ? selected : null}
               openLabel={box => tDetails("openNamed", { name: presentationElementCaption(box) || tDetails("group") })} createLabel={tDetails("create")} />
             {settings.guides.show && <CanvasGuides guides={settings.guides.list} onChange={view.setGuides} createId={() => createId()} elements={elements} rulers={settings.ruler} disabled={disabled}
@@ -599,7 +641,7 @@ function Editor({
         </div>
         </div>
 
-        <WorkspacePanel title={t(`workspace.${activePanel ?? "properties"}`)} open={activePanel !== null} onClose={() => setActivePanel(null)} className="h-full max-h-full overflow-y-auto">
+        <WorkspacePanel title={t(`workspace.${activePanel ?? "properties"}`)} open={!focus && activePanel !== null} onClose={() => setActivePanel(null)} className="h-full max-h-full overflow-y-auto">
           <div hidden={!["design", "assets", "comments"].includes(activePanel ?? "")}>{libraryPanel}</div>
           <div hidden={activePanel !== "properties"}>
             <PresentationPropertiesPane key={selection.length ? "selection" : "canvas"} elements={elements} selection={selection} disabled={disabled || uploading} collaboration={collaboration}
@@ -625,7 +667,7 @@ function Editor({
         <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
           <DialogHeader><DialogTitle>{workspaceDialog === "sharing" ? studio("sharing") : workspaceDialog === "history" ? t("presentations.history") : t("presentations.playbackSettings")}</DialogTitle></DialogHeader>
           {workspaceDialog === "sharing" && sharingPanel}
-          {workspaceDialog === "history" && <fieldset disabled={disabled}><PresentationHistoryPanel revisions={revisions} readOnly={readOnly} restoring={restoring} onRestore={restoreRevision} /></fieldset>}
+          {workspaceDialog === "history" && <fieldset disabled={disabled}><PresentationHistoryPanel id={presentation.id} flush={flush} revisions={revisions} readOnly={readOnly} restoring={restoring} onRestore={restoreRevision} /></fieldset>}
           {workspaceDialog === "playback" && <PresentationPlaybackSettings disabled={disabled} settings={settings} updateSettings={updateSettings} />}
         </DialogContent>
       </Dialog>

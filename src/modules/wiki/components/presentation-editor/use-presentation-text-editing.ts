@@ -134,9 +134,10 @@ export function usePresentationTextEditing() {
     if (added && element.type === "text") startEditing(element.id);
   }, [startEditing]);
   /** A double-click on empty canvas creates a text there, in edit mode. */
-  const onCanvasDoubleClick = useCallback((event: MouseEvent, create: () => string) => {
+  const onCanvasDoubleClick = useCallback((event: MouseEvent, create: () => string | void) => {
     if (!(event.target as HTMLElement).classList.contains("react-flow__pane") || placedInClick.current) return;
-    startEditing(create());
+    const id = create();
+    if (id) startEditing(id);
   }, [startEditing]);
 
   /**

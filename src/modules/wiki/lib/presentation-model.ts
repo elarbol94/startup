@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { presetShapeNameList } from "./preset-shapes/preset-shape-names";
 import { isSourcePassageHref } from "./source-passage";
+import { accountingSourceSchema, isPresentationIntegrationHref } from "./presentation-integration-model";
 import { arrowHeads, lineDashes, presentationViewSettingsFields, runFormatFields, shapeFormatFields, textFormatFields } from "./presentation-format-model";
 
 export const presentationFrameShapes = ["rect", "circle", "none"] as const;
@@ -35,7 +36,7 @@ const geometrySchema = {
 
 export const presentationFonts = ["sans", "serif", "mono", "arial", "georgia", "aptos"] as const;
 export const presentationFontFamilies = { sans: "system-ui, sans-serif", serif: "Georgia, serif", mono: "ui-monospace, monospace", arial: "Arial, sans-serif", georgia: "Georgia, serif", aptos: "Aptos, 'Segoe UI', system-ui, sans-serif" };
-export const presentationLinkSchema = z.string().max(2000).refine((value) => !value || isSourcePassageHref(value) || /^(https?:\/\/|mailto:)/i.test(value), "Use an http, https or mailto link");
+export const presentationLinkSchema = z.string().max(2000).refine((value) => !value || isSourcePassageHref(value) || isPresentationIntegrationHref(value) || /^(https?:\/\/|mailto:)/i.test(value), "Use an http, https or mailto link");
 export const presentationTextRunSchema = z.object({
   text: z.string().max(5000), bold: z.boolean().optional(), italic: z.boolean().optional(),
   underline: z.boolean().optional(), color: z.string().max(32).optional(), href: presentationLinkSchema.optional(),
@@ -89,6 +90,7 @@ const frameElementSchema = z.object({
     shape: z.enum(presentationFrameShapes).default("rect"),
     color: z.string().max(32).default(""),
     isGroup: z.boolean().optional(),
+    boardOverview: z.boolean().optional(),
   }),
 });
 
@@ -97,6 +99,7 @@ const videoElementSchema = z.object({ ...geometrySchema, type: z.literal("video"
 const audioElementSchema = z.object({ ...geometrySchema, type: z.literal("audio"), content: mediaContentSchema });
 const chartElementSchema = z.object({ ...geometrySchema, type: z.literal("chart"), content: z.object({
   title: z.string().max(200), kind: z.enum(["bar", "line", "pie"]),
+  accounting: accountingSourceSchema.optional(),
   data: z.object({ label: z.string().max(100), value: z.number().finite().min(-1e12).max(1e12) }).array().min(1).max(50),
   color: z.string().max(32).optional(),
 }) });
@@ -112,6 +115,10 @@ const connectionSiteSchema = z.union([z.enum(connectionSiteNames), z.number().in
 const shapeElementSchema = z.object({
   ...geometrySchema,
   type: z.literal("shape"),
+  board: z.object({
+    kind: z.enum(["sticky", "topic", "branch"]),
+    collapsed: z.boolean().optional(),
+  }).optional(),
   content: z.object({
     shape: z.enum(presentationShapeKinds).default("rect"),
     fill: z.string().max(32).default(""),
@@ -188,6 +195,7 @@ export const presentationStepSchema = z.object({
   notes: z.string().max(5_000).optional(),
   action: z.enum(["camera", "fadeIn", "fadeOut"]).optional(),
   animationMs: z.number().int().min(0).max(5000).optional(),
+  boardGenerated: z.boolean().optional(),
 });
 export type PresentationStep = z.infer<typeof presentationStepSchema>;
 

@@ -14,7 +14,7 @@ import { RibbonTabPanel } from "./ribbon-tabs";
 import { ribbonTabs, type RibbonTab } from "./use-ribbon-state";
 import type { RibbonModel } from "./ribbon-model";
 
-export function PresentationRibbon({ model }: { model: RibbonModel }) {
+export function PresentationRibbon({ model, tools, board }: { model: RibbonModel; tools: React.ReactNode; board?: React.ReactNode }) {
   const t = useTranslations("wiki.presentations.ribbon");
   const { state, commands, run, shortcuts } = model;
   const command = (id: string) => commands.find((item) => item.id === id);
@@ -61,7 +61,7 @@ export function PresentationRibbon({ model }: { model: RibbonModel }) {
       </div>
       <span className="h-5 w-px bg-border/60" />
       <div className="flex min-w-0 flex-1 items-center gap-2">{model.title}</div>
-      <Button type="button" variant="outline" size="sm" className="order-last w-full justify-start text-muted-foreground sm:order-none sm:w-56 lg:w-72" aria-label={t("searchLabel")} title={t("searchTip")} onClick={model.onSearch}>
+      <Button type="button" variant="outline" size="sm" className={cn("order-last w-full justify-start text-muted-foreground sm:order-none sm:w-56 lg:w-72", board && "hidden sm:inline-flex")} aria-label={t("searchLabel")} title={t("searchTip")} onClick={model.onSearch}>
         <Search className="size-3.5" /><span className="flex-1 text-left">{t("search")}</span><kbd className="text-[10px]">Alt+Q</kbd>
       </Button>
       <div className="flex items-center gap-1 text-xs">
@@ -71,7 +71,7 @@ export function PresentationRibbon({ model }: { model: RibbonModel }) {
       </div>
     </header>
 
-    <div className="flex h-8 items-end gap-1 border-b border-border/60 px-2">
+    <div className={cn("flex items-end gap-1 border-b border-border/60 px-2", board ? "min-h-11 items-center flex-wrap xl:flex-nowrap" : "flex-wrap sm:h-9 sm:flex-nowrap")}>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button type="button" size="sm" className="mb-0.5 h-6 rounded-md px-3 text-xs" data-testid="presentation-file-menu" />}>{t("file")}</DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="min-w-64">
@@ -87,7 +87,8 @@ export function PresentationRibbon({ model }: { model: RibbonModel }) {
           {fileItem("shortcutHelp", <Keyboard />)}
         </DropdownMenuContent>
       </DropdownMenu>
-      <div role="tablist" aria-label={t("label")} className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto" onKeyDown={onTabKey}>
+      <div className={cn("self-center min-w-0 overflow-x-auto [scrollbar-width:thin]", board ? "max-w-[calc(100%-5rem)] xl:max-w-[42%]" : "max-w-[calc(100%-5rem)] sm:max-w-[50%]")}>{tools}</div>
+      {board ? <div className="w-full overflow-x-auto self-center [scrollbar-width:thin] xl:w-auto xl:flex-1">{board}</div> : <><div role="tablist" aria-label={t("label")} className="flex min-w-0 flex-1 basis-[80%] items-end gap-0.5 overflow-x-auto sm:basis-0" onKeyDown={onTabKey}>
         {tabs.map((tab) => {
           const selected = state.tab === tab && open;
           return <button key={tab} type="button" role="tab" id={`ribbon-tab-${tab}`} aria-selected={state.tab === tab} aria-controls="ribbon-panel" tabIndex={state.tab === tab ? 0 : -1}
@@ -105,10 +106,10 @@ export function PresentationRibbon({ model }: { model: RibbonModel }) {
         })}
       </div>
       <Button type="button" variant="ghost" size="icon-xs" className="mb-1" aria-label={collapsed ? t("pin") : t("collapse")} title={collapsed ? t("pin") : t("collapse")} aria-pressed={!collapsed}
-        data-testid="ribbon-collapse" onClick={() => state.setCollapsed(!collapsed)}>{collapsed ? <ChevronDown /> : <ChevronUp />}</Button>
+        data-testid="ribbon-collapse" onClick={() => state.setCollapsed(!collapsed)}>{collapsed ? <ChevronDown /> : <ChevronUp />}</Button></>}
     </div>
 
-    {open && <div id="ribbon-panel" role="tabpanel" aria-labelledby={`ribbon-tab-${state.tab}`} data-testid="presentation-toolbar"
+    {!board && open && <div id="ribbon-panel" role="tabpanel" aria-labelledby={`ribbon-tab-${state.tab}`} data-testid="presentation-toolbar"
       onClickCapture={(event) => {
         // A collapsed ribbon closes again once a command ran, as in PowerPoint; menus and galleries stay open.
         const button = (event.target as HTMLElement).closest("button, input, select");

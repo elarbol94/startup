@@ -22,6 +22,7 @@ export function PresentationLibraryPanel({ section, id, selectedId, canEdit, flu
   onAsset: (id: string, name: string) => void; onIcon: (name: typeof presentationIconNames[number]) => void; onSelect: (id: string) => void;
 }) {
   const t = useTranslations("presentationStudio");
+  const workspace = useTranslations("wiki.presentations.workspace");
   const [studio, setStudio] = useState<Studio | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -94,7 +95,7 @@ export function PresentationLibraryPanel({ section, id, selectedId, canEdit, flu
         <label className="flex items-center gap-2 text-xs"><input type="checkbox" disabled={busy || !canEdit} checked={studio.access.restricted} onChange={(event) => void act({ action: "access", restricted: event.target.checked, coediting: true })} />{t("restricted")}</label>
         <p className="text-xs text-muted-foreground">{t("permissionsHint")}</p>
         {studio.users.map((user) => <label className="flex items-center gap-2 text-xs" key={user.id}><span className="min-w-0 flex-1 truncate"><UserIdentity userId={user.id} name={user.name} compact /></span><select className="h-8 rounded border bg-background" aria-label={`${t("permission")} ${user.name}`} disabled={busy || !canEdit} value={studio.members.find((member) => member.userId === user.id)?.role ?? "remove"} onChange={(event) => void act({ action: "member", userId: user.id, role: event.target.value })}>{["remove", "view", "comment", "edit"].map((role) => <option key={role} value={role}>{t(`roles.${role}`)}</option>)}</select></label>)}
-        <p className="text-xs text-muted-foreground">{t("publicHint")}</p>
+        <p className="text-xs text-muted-foreground">{studio.access.sharedSelection ? workspace("sharedWarning") : t("publicHint")}</p>
         <Button type="button" size="sm" variant="outline" disabled={busy || !canEdit} onClick={() => void act({ action: "public", enabled: true }, (result) => setShareUrl(result.token ? `${window.location.origin}/share/presentations/${result.token}` : ""))}>{studio.access.publicEnabled ? t("replaceLink") : t("createLink")}</Button>
         {studio.access.publicEnabled && <Button type="button" size="sm" variant="outline" disabled={busy || !canEdit} onClick={() => void act({ action: "public", enabled: false }, () => setShareUrl(""))}>{t("revokeLink")}</Button>}
         {shareUrl && <><label className="block text-xs">{t("shareLink")}<Input readOnly value={shareUrl} onFocus={(event) => event.target.select()} /></label><label className="block text-xs">{t("embedCode")}<textarea className="w-full rounded border p-2 text-xs" readOnly rows={3} value={`<iframe src="${shareUrl}?embed=1" title="Presentation" width="960" height="540" allow="fullscreen" allowfullscreen></iframe>`} onFocus={(event) => event.target.select()} /></label></>}

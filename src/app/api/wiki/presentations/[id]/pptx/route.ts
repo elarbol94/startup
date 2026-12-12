@@ -2,6 +2,7 @@ import { z } from "zod";
 import { getSession } from "@/lib/auth";
 import { getPresentation } from "@/modules/wiki/presentation-queries";
 import { pptxExportMedia } from "@/modules/wiki/presentation-pptx-export-media";
+import { withoutPresentationIntegrationReferences } from "@/modules/wiki/lib/presentation-integration-visibility";
 import { exportPresentationPptx, pptxFileName, PPTX_MIME } from "@/modules/wiki/lib/presentation-pptx-export";
 
 const idSchema = z.string().min(1).max(64);
@@ -13,7 +14,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const presentation = id.success ? getPresentation(id.data, session.user) : null;
   if (!presentation) return Response.json({ error: "Not found" }, { status: 404 });
   try {
-    const { bytes, warnings } = exportPresentationPptx(presentation, await pptxExportMedia(presentation));
+    const { bytes, warnings } = exportPresentationPptx(withoutPresentationIntegrationReferences(presentation), await pptxExportMedia(presentation));
     const name = pptxFileName(presentation.title);
     return new Response(new Uint8Array(bytes), { headers: {
       "Content-Type": PPTX_MIME,
